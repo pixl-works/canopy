@@ -1,0 +1,79 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --python 3.12
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy src scripts
+      - run: ./scripts/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel
+          path: dist/*.whl
+
+  # Every system gets the finished package, as a person would install it, and fetches the parser itself.
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel
+          path: wheel
+      - name: Install like a person would
+        run: |
+          uv tool install --python 3.12 wheel/*.whl
+          uv tool dir --bin >> "$GITHUB_PATH"
+      - run: canopy doctor
+      - name: Read this very repo and ask about it
+        run: |
+          canopy add .
+          canopy ask "what breaks if I change resolve?"
+      - name: Open the page
+        run: |
+          canopy serve --no-open &
+          for i in $(seq 30); do curl -sf localhost:7117/api/health && break; sleep 1; done
+          curl -sf localhost:7117/p/my-code/changes | grep -q '<div id="root">'
+          curl -sf "localhost:7117/api/projects/my-code/map" | grep -q '"height"'
+      - name: Tests
+        env:
+          CANOPY_TEST_READ: "1"
+        run: |
+          uv sync --python 3.12
+          uv run pytest -q
