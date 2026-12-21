@@ -55,6 +55,9 @@ class Done(BaseModel):
 class Page(StaticFiles):
     """The built page. Its own addresses, such as /p/shop/changes, all load the same file."""
 
+    async def check_config(self) -> None:
+        """A missing folder is answered below, in words, instead of with a crash on the first request."""
+
     async def get_response(self, path: str, scope: Scope) -> Response:
         if not (WEB / "index.html").is_file():
             return PlainTextResponse("The page is not built yet. Run scripts/build.sh, or install the released package.", 404)
