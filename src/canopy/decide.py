@@ -7,10 +7,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from itertools import combinations
-from typing import Any
 
 from canopy.bundle import Change
 from canopy.graph import Graph, Hit
+from canopy.rows import Hop
 
 STEPS = 3  # further away than this, nearly everything is connected to everything
 HOTSPOTS = ["*/migrations/*", "*/alembic/versions/*", "*/db/migration/*", "*/db/changelog/*"]
@@ -38,7 +38,7 @@ class Verdict:
     why: str
     steps: int = 0
     first: str = ""  # which of the two the other one builds on
-    trail: list[dict[str, Any]] = field(default_factory=list)
+    trail: list[Hop] = field(default_factory=list)
 
 
 def from_change(graph: Graph, repo: int, change: Change) -> Work:
@@ -82,16 +82,18 @@ def _names(items: Sequence[str], limit: int = 3) -> str:
 
 
 def compare(graph: Graph, a: Work, b: Work, hotspots: Sequence[str] = HOTSPOTS) -> Verdict:
-    both = sorted({graph.symbols[s].name for s in a.roots & b.roots if graph.symbols[s].kind != "file"})
+    both = sorted(s for s in a.roots & b.roots if graph.symbols[s].kind != "file")
     if both:
-        return Verdict(a.id, b.id, "clash", f"Both change {_names(both)}.")
+        names = _names(list(dict.fromkeys(graph.symbols[s].name for s in both)))
+        homes = _names(list(dict.fromkeys(graph.files[graph.symbols[s].file].path for s in both)), 1)
+        return Verdict(a.id, b.id, "clash", f"Both change {names} in {homes}.")
     same = sorted(path for _, path in a.paths & b.paths)
     if same:
-        return Verdict(a.id, b.id, "clash", f"Both change the file {_names(same)}.")
+        return Verdict(a.id, b.id, "clash", f"Both change the same file{'s' if len(same) > 1 else ''}: {_names(same)}.")
     for pattern in hotspots:
-        homes = [{repo for repo, path in w.paths if fnmatch(f"/{path}", pattern)} for w in (a, b)]
-        if homes[0] & homes[1]:
-            return Verdict(a.id, b.id, "clash", f"Both add or change files in {pattern.strip('*/')}, where order matters.")
+        one, two = ({repo for repo, path in w.paths if fnmatch(f"/{path}", pattern)} for w in (a, b))
+        if one & two:
+            return Verdict(a.id, b.id, "clash", f"Both touch files where order matters ({pattern.strip('*/')}).")
     linked = _linked(graph, a, b)
     if linked:
         return linked
@@ -122,7 +124,7 @@ def _linked(graph: Graph, a: Work, b: Work) -> Verdict | None:
     how = "directly" if hit.steps == 1 else f"in {hit.steps} steps"
     through = f" through {route}" if route else ""
     why = f"{start}, changed in {user.id}, uses {end}, changed in {base.id}, {how}{through}."
-    trail = [{**graph.about(h.symbol), "route": graph.route(h.route)["label"] if h.route >= 0 else ""} for h in hits]
+    trail: list[Hop] = [{**graph.about(h.symbol), "route": graph.route(h.route)["label"] if h.route >= 0 else ""} for h in hits]
     trail.append({**graph.about(hits[-1].via), "route": ""})
     return Verdict(a.id, b.id, "linked", why, hit.steps, base.id, trail)
 

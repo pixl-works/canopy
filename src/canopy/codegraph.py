@@ -11,8 +11,12 @@ import sqlite3
 import subprocess
 from contextlib import closing
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from canopy.bundle import Bundle, File, Symbol, is_test
+from canopy.bundle import File, Symbol, is_test
+
+if TYPE_CHECKING:
+    from canopy.bundle import Bundle
 
 VERSION = "1.6.7"
 PACKAGE = f"@colbymchenry/codegraph@{VERSION}"
@@ -45,7 +49,7 @@ def install(home: Path) -> str:
     (place / "package.json").write_text('{"name":"canopy-parser","private":true}\n')
     argv = [npm, "install", "--no-audit", "--no-fund", "--save-exact", "--ignore-scripts", PACKAGE]
     try:
-        done = subprocess.run(argv, cwd=place, stdin=subprocess.DEVNULL, capture_output=True, timeout=900)  # noqa: S603
+        done = subprocess.run(argv, cwd=place, stdin=subprocess.DEVNULL, capture_output=True, timeout=900, check=False)  # noqa: S603
     except subprocess.TimeoutExpired as err:
         raise CodeGraphError("npm did not finish within 15 minutes.") from err
     if done.returncode:
@@ -72,7 +76,7 @@ def index(command: str, checkout: Path, home: Path, timeout: int = 1800) -> Path
     argv = [command, "init", "--yes"]
     try:
         done = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            argv, cwd=checkout, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout
+            argv, cwd=checkout, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False
         )
     except subprocess.TimeoutExpired as err:
         raise CodeGraphError(f"Indexing did not finish within {timeout // 60} minutes.") from err
@@ -100,9 +104,7 @@ def fill(database: Path, bundle: Bundle) -> None:
         ).fetchall()
         used = {node for link in links for node in link}
         number: dict[str, int] = {}
-        rows = db.execute(
-            "select id, name, file_path, start_line, end_line, kind from nodes order by file_path, start_line, id"
-        )
+        rows = db.execute("select id, name, file_path, start_line, end_line, kind from nodes order by file_path, start_line, id")
         for node, name, path, start, end, kind in rows:
             if path not in place or kind in ("route", "import") or (node not in used and kind not in _KEEP):
                 continue

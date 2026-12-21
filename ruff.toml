@@ -11,7 +11,10 @@ select = [
   "E", "F", "W", "I", "UP", "B", "SIM", "C90", "PL", "RET", "ARG", "PTH", "S", "ERA", "RUF",
   "ASYNC", "BLE", "TRY", "G", "PT", "TID", "DTZ", "T20", "C4", "TC", "ANN", "FAST", "PERF",
 ]
-ignore = ["PLR2004"]  # magic values: too noisy in parsers and tests
+ignore = [
+  "PLR2004", # magic values: too noisy in parsers and tests
+  "TRY003",  # messages are written for the person reading the page, right where they are raised
+]
 
 [lint.mccabe]
 max-complexity = 10
@@ -24,6 +27,9 @@ max-statements = 50
 
 [lint.per-file-ignores]
 "tests/**" = ["S101"]
+"bench/**" = ["T201", "S311"] # scripts that print a result
+# FastAPI reads these annotations while running, so the imports cannot be type-only.
+"src/canopy/{shapes,server,decide,store}.py" = ["TC"]
 
 [lint.flake8-type-checking]
 strict = true

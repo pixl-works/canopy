@@ -6,12 +6,15 @@ import os
 import shutil
 import stat
 import tempfile
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from canopy import codegraph, contracts, git
 from canopy.bundle import Bundle
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def read(name: str, address: str, home: Path, say: Callable[[str], None] = lambda _: None) -> Bundle:
@@ -23,18 +26,18 @@ def read(name: str, address: str, home: Path, say: Callable[[str], None] = lambd
     work.mkdir(parents=True, exist_ok=True)
     place = Path(tempfile.mkdtemp(prefix="read-", dir=work))
     try:
-        return _read(name, address, place / "repo", command, home, say)
+        return _read(name, address, place / "repo", (command, home), say)
     finally:
         _remove(place)
 
 
-def _read(name: str, address: str, copy: Path, command: str, home: Path, say: Callable[[str], None]) -> Bundle:  # noqa: PLR0913
+def _read(name: str, address: str, copy: Path, tool: tuple[str, Path], say: Callable[[str], None]) -> Bundle:
     say("Copying the repo")
     ref = git.clone(address, copy)
     commit = git.commit_of(copy, ref)
     bundle = Bundle(name, commit, git.short(ref), datetime.now(UTC).isoformat(timespec="seconds"), "")
     say("Reading the code")
-    codegraph.fill(codegraph.index(command, copy, home), bundle)
+    codegraph.fill(codegraph.index(tool[0], copy, tool[1]), bundle)
     if not bundle.symbols:
         bundle.notes.append("No code was found that the parser understands.")
     say("Looking for routes and packages")

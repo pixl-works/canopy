@@ -51,7 +51,13 @@ def git(*args: str, cwd: Path | None = None, timeout: int = 600, ok: tuple[int, 
     flags = [part for flag in _SAFE for part in flag.split(" ", 1)]
     try:
         done = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [GIT, *flags, *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout
+            [GIT, *flags, *args],
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
         )
     except FileNotFoundError as err:
         raise GitError("git is not installed, or not on the PATH.") from err
@@ -203,12 +209,10 @@ def touched(diff: str, dest: Path, start: str, indexed: str) -> list[Touched]:
 def open_branches(dest: Path, base: str) -> list[Change]:
     """Branches with work the main line does not have yet, newest first."""
     form = "%(refname)%09%(objectname)%09%(committerdate:unix)%09%(subject)"
-    listed = git(
-        "for-each-ref", f"--no-merged={base}", "--sort=-committerdate", f"--format={form}", "refs/remotes", cwd=dest
-    )
+    listed = git("for-each-ref", f"--no-merged={base}", "--sort=-committerdate", f"--format={form}", "refs/remotes", cwd=dest)
     indexed, seen, out = commit_of(dest, base), set[str](), list[Change]()
     for row in listed.splitlines():
-        ref, tip, when, title = (row.split("\t", 3) + [""])[:4]
+        ref, tip, when, title = ([*row.split("\t", 3), ""])[:4]
         name = short(ref)
         if name in seen or name == "HEAD" or name == short(base) or int(when) < time.time() - BRANCH_DAYS * 86400:
             continue
@@ -266,7 +270,7 @@ def history(dest: Path, ref: str) -> tuple[dict[str, tuple[int, int]], list[int]
         subject, _, body = record.partition("\n")
         fix, size = bool(_FIX.search(subject)), 0
         for row in body.splitlines():
-            added, removed, path = (row.split("\t", 2) + ["", "", ""])[:3]
+            added, removed, path = ([*row.split("\t", 2), "", "", ""])[:3]
             if not path:
                 continue
             changes, fixes = files.get(path, (0, 0))

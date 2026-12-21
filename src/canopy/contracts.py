@@ -9,13 +9,17 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import yaml
 
 from canopy import python_routes
-from canopy.bundle import Bundle, Call, Route, is_test
+from canopy.bundle import Call, Route, is_test
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from canopy.bundle import Bundle
 
 METHODS = ("get", "post", "put", "patch", "delete")
 _VERB = "GET|POST|PUT|PATCH|DELETE"
@@ -61,9 +65,13 @@ def line_of(text: str, at: int) -> int:
 _TEXT = r"[`'\"]((?:\$\{[^}]*\}|https?://)?/?[^`'\"\n]*)[`'\"]"
 _JS_SERVER = re.compile(rf"\b(app|server|fastify|router|\w*Router)\.(get|post|put|patch|delete)\(\s*{_TEXT}\s*,")
 _JS_VERB = re.compile(rf"\b([\w$]+(?:\(\))?)\s*\.\s*({_VERB}|get|post|put|patch|delete)\s*(?:<[^;(]*?>)?\(\s*{_TEXT}")
-_JS_PLAIN = re.compile(rf"\b((?:\w*(?:[Ff]etch|[Rr]equest|[Aa]pi|[Hh]ttp|axios)\w*|get|post|put|patch|del)(?:Json|JSON)?)\s*(?:<[^;(]*?>)?\(\s*{_TEXT}")
+_JS_PLAIN = re.compile(
+    rf"\b((?:\w*(?:[Ff]etch|[Rr]equest|[Aa]pi|[Hh]ttp|axios)\w*|get|post|put|patch|del)(?:Json|JSON)?)\s*(?:<[^;(]*?>)?\(\s*{_TEXT}"
+)
 _NEST_CLASS = re.compile(r"@Controller\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?")
-_NEST_VERB = re.compile(r"@(Get|Post|Put|Patch|Delete)\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?\s*\)(?:\s*@\w+\([^)]*\))*\s*(?:async\s+)?(\w+)\s*\(")
+_NEST_VERB = re.compile(
+    r"@(Get|Post|Put|Patch|Delete)\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?\s*\)(?:\s*@\w+\([^)]*\))*\s*(?:async\s+)?(\w+)\s*\("
+)
 _SERVERS = {"app", "server", "fastify", "router"}
 
 
@@ -174,7 +182,7 @@ def _jaxrs(text: str, file: str) -> list[Served]:
     for m in _JAXRS.finditer(text):
         start = max(text.rfind(c, 0, m.start()) for c in ";{}") + 1
         name = _java_next(text, m.end())[1]
-        block = text[start : m.end() + 300].split(f" {name}(")[0] if name else text[start : m.end()]
+        block = text[start : m.end() + 300].split(f" {name}(", maxsplit=1)[0] if name else text[start : m.end()]
         own = _JAX_PATH.search(block)
         out.append(Served(m[1], clean(join(prefix, own[1] if own else "")), name, file, line_of(text, m.start())))
     return out
@@ -215,7 +223,9 @@ def openapi(path: Path) -> list[tuple[str, str, str]]:
     for route, operations in body["paths"].items():
         for method, detail in (operations or {}).items():
             if method in METHODS and isinstance(detail, dict):
-                out.append((method.upper(), clean(join("" if "{" in base else base, str(route))), str(detail.get("operationId", ""))))
+                out.append(
+                    (method.upper(), clean(join("" if "{" in base else base, str(route))), str(detail.get("operationId", "")))
+                )
     return out
 
 
@@ -302,11 +312,13 @@ def scan(root: Path, bundle: Bundle) -> None:
             one, two = (java if path.endswith((".java", ".kt")) else javascript)(text, path)
             served += one
             called += two
-    one, two = python_routes.scan({p: t for p, t in sources.items() if p.endswith(".py")})
-    served += [Served(m, clean(p), h, f, n) for m, p, h, f, n in one]
-    called += [Called(m, clean(p), f, n) for m, p, f, n in two]
+    routes, calls = python_routes.scan({p: t for p, t in sources.items() if p.endswith(".py")})
+    served += [Served(m, clean(p), h, f, n) for m, p, h, f, n in routes]
+    called += [Called(m, clean(p), f, n) for m, p, f, n in calls]
     _attach(bundle, with_openapi([s for s in served if not is_test(s.file)], operations), called)
-    names = [p for p in _manifests(root) if not is_test(p) and not re.search(r"(^|/)(fixtures?|examples?|samples?|templates?)/", p)]
+    names = [
+        p for p in _manifests(root) if not is_test(p) and not re.search(r"(^|/)(fixtures?|examples?|samples?|templates?)/", p)
+    ]
     bundle.provides, bundle.needs = packages(root, names)
 
 

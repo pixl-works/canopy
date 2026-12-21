@@ -111,7 +111,7 @@ class Bundle:
         body["calls"] = [Call(*x) for x in body["calls"]]
         body["history"] = {k: (v[0], v[1]) for k, v in body["history"].items()}
         body["changes"] = [
-            Change(**{**c, "files": [Touched(*f[:4], [(a, b) for a, b in f[4]]) for f in c["files"]]})
+            Change(**{**c, "files": [Touched(f[0], f[1], f[2], f[3], [(a, b) for a, b in f[4]]) for f in c["files"]]})
             for c in body["changes"]
         ]
         return cls(**body)

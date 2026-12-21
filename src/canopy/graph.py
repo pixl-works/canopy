@@ -5,10 +5,13 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
-from canopy.bundle import Bundle, Call, File, Symbol
 from canopy.contracts import clean
+
+if TYPE_CHECKING:
+    from canopy.bundle import Bundle, Call, File, Symbol
+    from canopy.rows import About, Between, LinkedRoute, RouteRow, Suggestion
 
 CODE = {"function", "method", "component"}
 TYPES = {"class", "interface", "struct", "trait", "enum", "object"}
@@ -148,33 +151,31 @@ class Graph:
             return [], False
         return found, sure and len(homes) == 1
 
-    def between(self) -> list[dict[str, Any]]:
+    def between(self) -> list[Between]:
         """Every pair of repos that is connected, with the routes and packages behind it."""
-        routes: dict[tuple[int, int], dict[int, dict[str, Any]]] = defaultdict(dict)
+        routes: dict[tuple[int, int], dict[int, tuple[bool, set[int]]]] = defaultdict(dict)
         for link in self.links:
             home = self.routes[link.route].repo
             if link.repo == home or (link.caller >= 0 and self.is_test(link.caller)):
                 continue
-            row = routes[link.repo, home].setdefault(link.route, {"sure": link.sure, "callers": set()})
-            row["callers"] |= {link.caller} if link.caller >= 0 else set()
+            _, callers = routes[link.repo, home].setdefault(link.route, (link.sure, set()))
+            callers |= {link.caller} if link.caller >= 0 else set()
         packages: dict[tuple[int, int], list[str]] = defaultdict(list)
         for a, one in enumerate(self.bundles):
             for b, two in enumerate(self.bundles):
                 shared = sorted(set(one.needs) & set(two.provides)) if a != b else []
                 if shared:
                     packages[a, b] = shared
-        return [
-            {
-                "from": self.bundles[a].repo,
-                "to": self.bundles[b].repo,
-                "packages": packages.get((a, b), []),
-                "routes": [
-                    {**self.route(i), "sure": row["sure"], "callers": [self.about(s) for s in sorted(row["callers"])]}
-                    for i, row in sorted(routes.get((a, b), {}).items(), key=lambda x: self.routes[x[0]].path)
-                ],
-            }
-            for a, b in sorted({*routes, *packages})
-        ]
+        out: list[Between] = []
+        for a, b in sorted({*routes, *packages}):
+            found = sorted(routes.get((a, b), {}).items(), key=lambda x: self.routes[x[0]].path)
+            rows: list[LinkedRoute] = [
+                {**self.route(i), "sure": sure, "callers": [self.about(s) for s in sorted(callers)]}
+                for i, (sure, callers) in found
+            ]
+            names = self.bundles[a].repo, self.bundles[b].repo
+            out.append({"user": names[0], "used": names[1], "packages": packages.get((a, b), []), "routes": rows})
+        return out
 
     # ---- describing things ----
 
@@ -184,7 +185,7 @@ class Graph:
     def is_test(self, symbol: int) -> bool:
         return self.files[self.symbols[symbol].file].test
 
-    def about(self, symbol: int) -> dict[str, Any]:
+    def about(self, symbol: int) -> About:
         s = self.symbols[symbol]
         return {
             "id": symbol,
@@ -197,7 +198,7 @@ class Graph:
             "test": self.files[s.file].test,
         }
 
-    def route(self, route: int) -> dict[str, Any]:
+    def route(self, route: int) -> RouteRow:
         r = self.routes[route]
         return {
             "label": f"{r.method} {r.path}",
@@ -254,7 +255,9 @@ class Graph:
 
         def rank(i: int) -> tuple[bool, bool, bool, int]:
             s = self.symbols[i]
-            near = bool(owner) and (owner in self.files[s.file].path or any(self.symbols[o].name == owner for o in self.around(i)))
+            near = bool(owner) and (
+                owner in self.files[s.file].path or any(self.symbols[o].name == owner for o in self.around(i))
+            )
             return near, not self.is_test(i), s.kind in CODE | TYPES, len(self.users[i])
 
         best, *others = sorted(found, key=rank, reverse=True)
@@ -262,7 +265,9 @@ class Graph:
 
     def around(self, symbol: int) -> list[int]:
         s = self.symbols[symbol]
-        return [o for o in self.inside[s.file] if o != symbol and self.symbols[o].start <= s.start and self.symbols[o].end >= s.end]
+        return [
+            o for o in self.inside[s.file] if o != symbol and self.symbols[o].start <= s.start and self.symbols[o].end >= s.end
+        ]
 
     def whole(self, symbol: int) -> list[int]:
         """A type stands for itself and its members."""
@@ -286,28 +291,59 @@ class Graph:
         inner += [s for s in rest if not any(holds(s, o) or holds(o, s) for o in code) and not any(holds(s, o) for o in rest)]
         return inner or [s for s in self.inside[file] if self.symbols[s].kind == "file"]
 
-    def search(self, text: str, limit: int = 12) -> list[dict[str, Any]]:
+    def search(self, text: str, limit: int = 12) -> list[Suggestion]:
         words = text.strip().lower()
         if len(words) < 2:
             return []
-        out: list[tuple[int, dict[str, Any]]] = []
+        out: list[tuple[int, Suggestion]] = []
         for i, r in enumerate(self.routes):
             label = f"{r.method} {r.path}"
             if words in label.lower():
-                out.append((500 - len(r.path), {"type": "route", "target": label, **self.route(i)}))
+                home = self.route(i)
+                out.append(
+                    (
+                        500 - len(r.path),
+                        {
+                            "type": "route",
+                            "label": label,
+                            "target": label,
+                            "repo": home["repo"],
+                            "path": home["path"],
+                            "file": r.file,
+                        },
+                    )
+                )
         for i, s in enumerate(self.symbols):
             name = s.name.lower()
             if words not in name or s.kind in ("file", "parameter") or self.is_test(i):
                 continue
             score = (900 if name == words else 300 if name.startswith(words) else 0) + min(len(self.users[i]), 99)
             row = self.about(i)
-            out.append((score, {"type": "symbol", "label": s.name, "target": f"{row['repo']}:{row['path']}:{s.start}", **row}))
+            target = f"{row['repo']}:{row['path']}:{s.start}"
+            out.append(
+                (
+                    score,
+                    {
+                        "type": "symbol",
+                        "label": s.name,
+                        "target": target,
+                        "repo": row["repo"],
+                        "path": row["path"],
+                        "file": s.file,
+                    },
+                )
+            )
         for i, f in enumerate(self.files):
             if words in f.path.lower():
                 score = (400 if words in f.path.lower().rsplit("/", 1)[-1] else 20) + min(self.height[i], 60) - 200 * f.test
                 repo = self.bundles[self.repo_of[i]].repo
                 label = f.path.rsplit("/", 1)[-1]
-                out.append((score, {"type": "file", "label": label, "target": f"{repo}:{f.path}", "repo": repo, "path": f.path, "file": i}))
+                out.append(
+                    (
+                        score,
+                        {"type": "file", "label": label, "target": f"{repo}:{f.path}", "repo": repo, "path": f.path, "file": i},
+                    )
+                )
         return [row for _, row in sorted(out, key=lambda x: -x[0])[:limit]]
 
     # ---- following links ----

@@ -5,8 +5,10 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from collections.abc import Iterator
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 VERBS = {"get", "post", "put", "patch", "delete"}
 _CLIENT = re.compile(r"(requests|httpx|client|session|http|api)", re.I)
@@ -24,7 +26,7 @@ class Mount(NamedTuple):
     prefix: str
 
 
-def text_of(node: ast.expr | None, names: dict[str, str]) -> str | None:
+def text_of(node: ast.expr | None, names: dict[str, str]) -> str | None:  # noqa: PLR0911 - one line per kind of node
     """A string, with {x} for every part that is only known at run time."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
@@ -70,12 +72,12 @@ class _File:
             text = text_of(value, self.names)
             if text is not None and isinstance(targets[0], ast.Name):
                 self.names[targets[0].id] = text
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                for alias in node.names:
-                    self.imports[alias.asname or alias.name] = ("." * node.level + (node.module or ""), alias.name)
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
+        for part in ast.walk(tree):
+            if isinstance(part, ast.ImportFrom):
+                for alias in part.names:
+                    self.imports[alias.asname or alias.name] = ("." * part.level + (part.module or ""), alias.name)
+            elif isinstance(part, ast.Import):
+                for alias in part.names:
                     self.imports[alias.asname or alias.name] = (alias.name, "")
 
     def read(self) -> None:
