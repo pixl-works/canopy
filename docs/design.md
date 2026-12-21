@@ -1,4 +1,4 @@
-# Canopy design and plan (draft 3, 21 Dec 2026)
+# Canopy design and plan (draft 4, 21 Dec 2026)
 
 Status: proposal, not approved, nothing built. The only evidence is the throwaway probes under "Proven so far".
 
@@ -6,7 +6,7 @@ Status: proposal, not approved, nothing built. The only evidence is the throwawa
 A free, self-hosted map of code across many repos. It has three jobs of equal weight:
 1. **Explore.** How do our apps hang together, how does this one work inside, and where did we already solve something like this?
 2. **Decide.** Which of these changes can run at the same time, and which need an order?
-3. **Check.** What can this change break, and who uses this?
+3. **Check.** What can this change break, who uses this, and which open pull requests need a careful look?
 
 People use a small web page. Coding agents use a command, HTTP or MCP. All of them go through the same query code, so the same question gets the same answer.
 
@@ -36,6 +36,21 @@ Input is two or more planned or running changes. Each one is a list of files, fu
 
 ## Check
 `impact` lists what a change can reach, step by step, across repos. `uses` lists direct users. "No callers" is a hint, not proof.
+
+### High-risk pull requests
+Risk is two questions, and Canopy shows them apart instead of blending them into one score:
+
+| Question | Answered by |
+|---|---|
+| How likely is it to go wrong? | Size of the change, how often these files caused trouble before |
+| How far would it spread? | The map: what it reaches, which contracts and which other repos |
+
+- Fixed rules come on top: login and permission code, migrations, deleted tests, changed public routes. Editable per repo.
+- Open pull requests are also compared with each other, using the parallel check. Two harmless ones can be risky together.
+- Every flag lists its reasons in plain words. There is no bare number.
+- Canopy can raise a risk level that another tool has set. It never lowers one, and "nothing found" is never shown as "safe".
+- It can suggest reviewers from who last worked on the affected code. Off by default, because it shows names.
+- The reader fetches open pull requests as diffs against the default branch. Writing a label or comment back is a separate setting with its own token.
 
 ## How data gets in
 All ways produce the same bundle, and a repo can switch between them.
@@ -86,6 +101,7 @@ Chosen direction: the map is home, and opening a change shows it as a ripple.
 - **Map:** explore from apps down to functions, with the ask box on top.
 - **Ripple:** one change on the left, what it reaches spreading right, step by step.
 - **Side by side:** pick several changes. Each gets a colour on the map, links between them stand out, and the verdict per pair is listed with proposed waves.
+- **Pull requests:** the open ones, riskiest first, with reasons. Opening one shows its ripple. Pairs that touch linked code are marked.
 - **Ask:** lookups need no model. Free-form questions are off by default and use any OpenAI-compatible address. Every name in such an answer must exist in the index.
 - **Settings:** projects, sources and their last read, roles, published routes, hotspots, model, theme. Values set from outside are shown as locked.
 
@@ -114,11 +130,13 @@ Each step ends with something usable and its own check. Nothing starts before th
    *Check:* add two repos by address, change a server route, get the exact web code in the other repo.
 3. **Page.** Map with zoom levels, ripple, side by side, sources and settings.
    *Check:* someone who does not know the code finds how two apps connect without help.
-4. **Agents.** Planner and reviewer first, then MCP and the builder.
+4. **Pull requests.** Read open ones, reasons for risk, pairs that affect each other.
+   *Check:* on past changes, the list must find more of the later regressions than sorting by size alone, for the same number of flags. If it does not, ship only the reach and the pairs, without a risk level.
+5. **Agents.** Planner and reviewer first, then MCP and the builder.
    *Check:* the same question gives the same answer in the page, the command and MCP.
-5. **Projects and login.** Roles, row-level security, OIDC. Required before a second person or a workplace uses a server.
+6. **Projects and login.** Roles, row-level security, OIDC. Required before a second person or a workplace uses a server.
    *Check:* a user without a role gets nothing, even from an unfiltered query. The reader reaches the real git host from the target cluster, or `canopy push` replaces it.
-6. **Wider.** Whole groups of repos, webhooks, compiler data, more contract adapters, free-form questions.
+7. **Wider.** Whole groups of repos, webhooks, compiler data, more contract adapters, free-form questions.
 
 ## Proven so far (throwaway probes)
 - 138,729 symbols and 269,405 links fit in 103 MB of plain Postgres. A four-step lookup took 9 ms for one method and 219 ms for the twenty busiest.
@@ -127,7 +145,11 @@ Each step ends with something usable and its own check. Nothing starts before th
 - Reader in a locked-down container (random non-root user, read-only filesystem, no capabilities, 2 GB limit) against public GitHub: a small Java repo took about 3 seconds, FastAPI 15 seconds, Django with 63,061 symbols 53 seconds. The container peaked at 1.4 GB, which includes the checkouts, because they were kept in memory.
 - Parallel check on 368 pairs of nearby past commits in one repo: 16 pairs shared a file. Another 43 shared no file, but one directly used code the other changed. A further 19 were linked in two steps. A check that compares only files misses all of them. This shows links, not real conflicts: the commits were mapped onto today's index, and many had been ordered on purpose.
 
+- Risk on Django's public history: 3,854 commits, 254 of them later named as the cause of a regression. Rules were learned on 2019 to 2022 and tested on 1,215 later commits with 81 regressions. The riskiest 20 percent held 47 percent of the regressions using size and history, and 44 percent using size alone. **Adding the map changed nothing** (AUC 0.742 without, 0.741 with). So the map must not be sold as a bug predictor. It answers how far a mistake would spread.
+
 ## Not proven
+- That size and history beat size alone: the gain in the Django test was too small to be certain. One project, and only regressions someone found and named.
+- That reach predicts how bad a mistake is. It is plausible, not measured.
 - Whether verdicts predict real conflicts. Step 1 measures it.
 - The reader with private repos, on Bitbucket Data Center, or in a real cluster with its own network rules.
 - Contract matching beyond one server and its own web app.
