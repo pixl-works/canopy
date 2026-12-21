@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import yaml
 
-from canopy import python_routes
+from canopy import js_addresses, python_routes
 from canopy.bundle import Call, Route, is_test
 
 if TYPE_CHECKING:
@@ -64,9 +64,9 @@ def line_of(text: str, at: int) -> int:
 
 _TEXT = r"[`'\"]((?:\$\{[^}]*\}|https?://)?/?[^`'\"\n]*)[`'\"]"
 _JS_SERVER = re.compile(rf"\b(app|server|fastify|router|\w*Router)\.(get|post|put|patch|delete)\(\s*{_TEXT}\s*,")
-_JS_VERB = re.compile(rf"\b([\w$]+(?:\(\))?)\s*\.\s*({_VERB}|get|post|put|patch|delete)\s*(?:<[^;(]*?>)?\(\s*{_TEXT}")
+_JS_VERB = re.compile(rf"\b([\w$]+(?:\(\))?)\s*\.\s*({_VERB}|get|post|put|patch|delete)\s*(?:<[^;(]*?>)?\(\s*(?=[`'\"\w$])")
 _JS_PLAIN = re.compile(
-    rf"\b((?:\w*(?:[Ff]etch|[Rr]equest|[Aa]pi|[Hh]ttp|axios)\w*|get|post|put|patch|del)(?:Json|JSON)?)\s*(?:<[^;(]*?>)?\(\s*{_TEXT}"
+    r"\b((?:\w*(?:[Ff]etch|[Rr]equest|[Aa]pi|[Hh]ttp|axios)\w*|get|post|put|patch|del)(?:Json|JSON)?)\s*(?:<[^;(]*?>)?\(\s*(?=[`'\"\w$])"
 )
 _NEST_CLASS = re.compile(r"@Controller\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?")
 _NEST_VERB = re.compile(
@@ -79,24 +79,28 @@ def _looks_like_path(text: str) -> bool:
     return bool(re.match(r"^(https?://[^/]+|\$\{[^}]*\})?/[\w{$:\[-]", text)) and " " not in re.sub(r"\$\{[^}]*\}", "", text)
 
 
-def javascript(text: str, file: str) -> tuple[list[Served], list[Called]]:
+def javascript(text: str, file: str, settings: dict[str, str] | None = None) -> tuple[list[Served], list[Called]]:
     served, called, taken = list[Served](), list[Called](), set[int]()
     for m in _JS_SERVER.finditer(text):
         if m[3].startswith("/"):
             served.append(Served(m[2].upper(), clean(m[3]), "", file, line_of(text, m.start())))
-            taken.add(m.start(3))
+            taken.add(m.start(3) - 1)
     prefix = _NEST_CLASS.search(text)
     if prefix:
         for m in _NEST_VERB.finditer(text):
             path = clean(join(prefix[1] or "", m[2] or ""))
             served.append(Served(m[1].upper(), path, m[3], file, line_of(text, m.start(3))))
-    for m in _JS_VERB.finditer(text):
-        if m.start(3) not in taken and m[1] not in _SERVERS and _looks_like_path(m[3]):
-            called.append(Called(m[2].upper(), clean(m[3]), file, line_of(text, m.start())))
-            taken.add(m.start(3))
-    for m in _JS_PLAIN.finditer(text):
-        if m.start(2) not in taken and _looks_like_path(m[2]):
-            called.append(Called(_js_method(m[1], text[m.end() : m.end() + 240]), clean(m[2]), file, line_of(text, m.start())))
+    names = js_addresses.Addresses(text, settings or {})
+    for m in [*_JS_VERB.finditer(text), *_JS_PLAIN.finditer(text)]:
+        if m.end() in taken or m[1] in _SERVERS:
+            continue
+        code = js_addresses.argument(text, m.end())
+        path = names.read(code, m.end())
+        if _looks_like_path(path):
+            after = m.end() + len(code)
+            method = m[2].upper() if m.re is _JS_VERB else _js_method(m[1], text[after : after + 240])
+            called.append(Called(method, clean(path), file, line_of(text, m.start())))
+            taken.add(m.end())
     return served, called
 
 
@@ -206,8 +210,15 @@ def _rest_method(name: str, args: str) -> str:
 # ---- OpenAPI and packages ------------------------------------------------------------------------------------------
 
 
-def openapi(path: Path) -> list[tuple[str, str, str]]:
-    """(method, full path, operation id) for every operation in an OpenAPI or Swagger file."""
+class Operation(NamedTuple):
+    method: str
+    path: str  # with the base path of the file
+    name: str
+    tag: str
+
+
+def openapi(path: Path) -> list[Operation]:
+    """Every operation in an OpenAPI or Swagger file."""
     try:
         raw = path.read_text("utf-8", "replace")
         body = json.loads(raw) if path.suffix == ".json" else yaml.load(raw, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: S506
@@ -223,30 +234,59 @@ def openapi(path: Path) -> list[tuple[str, str, str]]:
     for route, operations in body["paths"].items():
         for method, detail in (operations or {}).items():
             if method in METHODS and isinstance(detail, dict):
-                out.append(
-                    (method.upper(), clean(join("" if "{" in base else base, str(route))), str(detail.get("operationId", "")))
-                )
+                full = clean(join("" if "{" in base else base, str(route)))
+                tags = detail.get("tags")
+                tag = str(tags[0]) if isinstance(tags, list) and tags else ""
+                out.append(Operation(method.upper(), full, str(detail.get("operationId") or ""), tag))
     return out
 
 
-def with_openapi(served: list[Served], operations: list[tuple[str, str, str]]) -> list[Served]:
+def with_openapi(served: list[Served], operations: list[Operation]) -> list[Served]:
     """Give routes found in code the full path from the OpenAPI file, matched by ending or by operation name.
 
     An operation without any handler in this repo is ignored: a client may carry the server's file just to read it.
     """
     known = {(s.method, s.path) for s in served}
-    full = [op for op in operations if (op[0], op[1]) not in known]
+    full = [op for op in operations if (op.method, op.path) not in known]
     out = []
     for route in served:
-        fits = [op for op in full if op[0] in (route.method, "ANY") and _same_route(route, op)]
-        out.append(route._replace(path=fits[0][1]) if len(fits) == 1 else route)
+        fits = [op for op in full if op.method in (route.method, "ANY") and _same_route(route, op)]
+        out.append(route._replace(path=fits[0].path) if len(fits) == 1 else route)
     return out
 
 
-def _same_route(route: Served, op: tuple[str, str, str]) -> bool:
-    ends = route.path != "/" and op[1].endswith(route.path)
-    named = bool(route.handler) and (op[2] == route.handler or op[2].startswith(route.handler + "_"))
-    return (ends and named) or (named and route.path == "/") or (ends and not op[2])
+def _same_route(route: Served, op: Operation) -> bool:
+    ends = route.path != "/" and op.path.endswith(route.path)
+    named = bool(route.handler) and (op.name == route.handler or op.name.startswith(route.handler + "_"))
+    return (ends and named) or (named and route.path == "/") or (ends and not op.name)
+
+
+_GENERATED = re.compile(r"\b(?:class|object)\s+\w+[^{;]*?(?:\bimplements\b|:)[^{;]*?\b(\w+Api)(?:Delegate|Service)?\b[^{;]*\{")
+_JAVA_METHOD = re.compile(r"\b(?:public|override|suspend)\s[^;={}()]*?\b(\w+)\s*\(")
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"[\W_]", "", name).lower()
+
+
+def contract_first(sources: dict[str, str], operations: list[Operation], served: list[Served]) -> list[Served]:
+    """Routes that only the OpenAPI file declares: a controller implements the interface generated from it."""
+    homes: dict[str, list[tuple[str, str, int]]] = {}
+    for path, text in sources.items():
+        kind = _GENERATED.search(text) if path.endswith((".java", ".kt")) and not is_test(path) else None
+        for m in _JAVA_METHOD.finditer(text) if kind else ():
+            homes.setdefault(_plain(m[1]), []).append((_plain(kind[1]) if kind else "", path, m.start(1)))
+    known = {(s.method, s.path) for s in served}
+    out = []
+    for op in operations:
+        found = homes.get(_plain(op.name), []) if op.name and (op.method, op.path) not in known else []
+        tagged = [home for home in found if home[0] == _plain(op.tag) + "api"]
+        found = tagged or found
+        if len({path for _, path, _ in found}) == 1:
+            _, path, at = found[0]
+            name = re.match(r"\w+", sources[path][at:])
+            out.append(Served(op.method, op.path, name[0] if name else "", path, line_of(sources[path], at)))
+    return out
 
 
 def packages(root: Path, files: list[str]) -> tuple[list[str], list[str]]:
@@ -298,7 +338,7 @@ def _maven(text: str, gives: set[str], needs: set[str]) -> None:
 
 def scan(root: Path, bundle: Bundle) -> None:
     """Add routes, calls and packages to a bundle that already has files and symbols."""
-    served, called, sources, operations = list[Served](), list[Called](), dict[str, str](), list[tuple[str, str, str]]()
+    served, called, sources, operations = list[Served](), list[Called](), dict[str, str](), list[Operation]()
     for file in root.rglob("*"):
         path = file.relative_to(root).as_posix()
         if _SKIP.search(path) or not file.is_file() or file.stat().st_size > MAX_FILE * 5:
@@ -307,15 +347,19 @@ def scan(root: Path, bundle: Bundle) -> None:
             operations += openapi(file)
         elif file.stat().st_size <= MAX_FILE and file.suffix in (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".java", ".kt"):
             sources[path] = file.read_text("utf-8", "replace")
+    settings = js_addresses.shared(
+        {p: t for p, t in sources.items() if not p.endswith((".py", ".java", ".kt")) and not is_test(p)}
+    )
     for path, text in sources.items():
         if not path.endswith(".py"):
-            one, two = (java if path.endswith((".java", ".kt")) else javascript)(text, path)
+            one, two = java(text, path) if path.endswith((".java", ".kt")) else javascript(text, path, settings)
             served += one
             called += two
     routes, calls = python_routes.scan({p: t for p, t in sources.items() if p.endswith(".py")})
     served += [Served(m, clean(p), h, f, n) for m, p, h, f, n in routes]
     called += [Called(m, clean(p), f, n) for m, p, f, n in calls]
-    _attach(bundle, with_openapi([s for s in served if not is_test(s.file)], operations), called)
+    served = with_openapi([s for s in served if not is_test(s.file)], operations)
+    _attach(bundle, served + contract_first(sources, operations, served), called)
     names = [
         p for p in _manifests(root) if not is_test(p) and not re.search(r"(^|/)(fixtures?|examples?|samples?|templates?)/", p)
     ]

@@ -1,4 +1,7 @@
-from canopy import contracts, python_routes
+from pathlib import Path
+
+from canopy import contracts, js_addresses, python_routes
+from canopy.bundle import Bundle, File
 
 
 def python(**files: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -53,3 +56,73 @@ def test_calls_in_a_page() -> None:
 
 def test_broken_code_is_skipped() -> None:
     assert python(bad="def (:") == ([], [])
+
+
+ANGULAR = """
+export class OwnerService {
+  entityUrl = environment.REST_API_URL + 'owners';
+  all() { return this.http.get<Owner[]>(this.entityUrl).pipe(take(1)); }
+  one(id: number) { return this.http.get<Owner>(this.entityUrl + '/' + id); }
+  pets(id: number) {
+    const petsUrl = environment.REST_API_URL + `owners/${id}/pets`;
+    return this.http.post<Pet>(petsUrl, {});
+  }
+  other(petsUrl: string) { return this.http.delete(petsUrl); }
+}
+"""
+
+
+def calls(text: str, **settings: str) -> list[tuple[str, str]]:
+    return [(c.method, c.path) for c in contracts.javascript(text, "a.ts", settings)[1]]
+
+
+def test_addresses_built_from_fields_and_settings() -> None:
+    settings = js_addresses.shared(
+        {"env.ts": "export const environment = {\n  REST_API_URL: 'http://localhost:9966/clinic/api/'\n};\n"}
+    )
+    assert settings == {"REST_API_URL": "/clinic/api/"}
+    found = calls(ANGULAR, **settings)
+    assert found == [("GET", "/clinic/api/owners"), ("GET", "/clinic/api/owners/{}"), ("POST", "/clinic/api/owners/{}/pets")]
+
+
+def test_an_unknown_base_leaves_the_rest_of_the_address() -> None:
+    assert calls(ANGULAR) == [("GET", "/owners"), ("GET", "/owners/{}"), ("POST", "/owners/{}/pets")]
+
+
+def test_a_fallback_address_and_a_plus() -> None:
+    text = "const BASE = import.meta.env.API ?? '/api'\nexport const load = (id) => axios.get(BASE + '/users/' + id)\n"
+    assert calls(text) == [("GET", "/api/users/{}")]
+
+
+def test_a_map_or_a_form_is_not_a_route() -> None:
+    assert calls("const key = 'name'\nform.get(key); cache.get('a/b'); params.delete(id); get(key)\n") == []
+
+
+SPEC = """
+openapi: 3.0.1
+servers: [{url: "http://localhost:9966/clinic/api"}]
+paths:
+  /owners/{ownerId}:
+    get: {operationId: getOwner, tags: [owners]}
+    delete: {operationId: delete_owner, tags: [owners]}
+  /v2/owners/{ownerId}:
+    get: {operationId: getOwner, tags: [owner-v2]}
+  /nobody:
+    get: {operationId: nobody, tags: [owners]}
+"""
+
+
+def test_controllers_that_implement_a_generated_interface(tmp_path: Path) -> None:
+    body = "@RestController\npublic class {0} implements {1} {{\n"
+    body += "  @Override\n  public ResponseEntity<OwnerDto> getOwner(Integer id) {{ return null; }}\n{2}}}\n"
+    extra = "  public ResponseEntity<Void> deleteOwner(Integer id) { return null; }\n"
+    files = {"openapi.yml": SPEC, "A.java": body.format("A", "OwnersApi", extra), "B.java": body.format("B", "OwnerV2Api", "")}
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    bundle = Bundle("clinic", "", "", "", "", files=[File("A.java", "java", False), File("B.java", "java", False)])
+    contracts.scan(tmp_path, bundle)
+    assert sorted((r.method, r.path, r.file) for r in bundle.routes) == [
+        ("DELETE", "/clinic/api/owners/{}", 0),
+        ("GET", "/clinic/api/owners/{}", 0),
+        ("GET", "/clinic/api/v2/owners/{}", 1),
+    ]

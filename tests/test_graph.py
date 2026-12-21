@@ -1,5 +1,5 @@
 from canopy import ask
-from canopy.bundle import Bundle
+from canopy.bundle import Bundle, File, Symbol
 from canopy.graph import Graph
 from canopy.shapes import Answer
 from conftest import api
@@ -64,3 +64,13 @@ def test_strange_questions_do_not_crash(graph: Graph) -> None:
 
 def test_a_bundle_survives_the_disk() -> None:
     assert Bundle.load(api().dump()) == api()
+
+
+def test_a_path_question_tries_everything_with_that_name() -> None:
+    files = [File("a.py", "python", False), File("b.py", "python", False), File("c.py", "python", False)]
+    symbols = [Symbol("start", 0, 1, 9, "function"), Symbol("Keeper", 1, 1, 9, "class"), Symbol("Keeper", 2, 1, 9, "class")]
+    popular = [Symbol(f"other{i}", 1, 20 + i, 20 + i, "function") for i in range(3)]
+    bundle = Bundle("one", "", "", "", "", files=files, symbols=symbols + popular, edges=[(0, 2), (3, 1), (4, 1), (5, 1)])
+    found = ask.answer(Graph([bundle]), "how does start reach Keeper?")
+    assert (found["kind"], names(found)) == ("path", ["start"])
+    assert found["roots"][0]["path"] == "c.py"

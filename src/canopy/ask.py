@@ -276,10 +276,15 @@ def _way(graph: Graph, question: str, one: str, two: str) -> Answer | None:
     path, turned = graph.path(start.roots, goal.roots), False
     if not path:
         path, turned = graph.path(goal.roots, start.roots), True
-        start, goal = goal, start
+    if not path:  # maybe another thing with the same name was meant
+        path, turned = graph.path(graph.all_called(start), graph.all_called(goal)), False
+    if not path:
+        path, turned = graph.path(graph.all_called(goal), graph.all_called(start)), True
     if not path:
         title = f"No known path between {start.label} and {goal.label}"
         return _plain(question, "none", title, "They may still share data, config or a queue. A code map cannot see that.")
+    if turned:
+        start, goal = goal, start
     text = f"It is the other way round: {start.label} uses {goal.label}." if turned else ""
     last = path[-1]
     return {

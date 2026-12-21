@@ -282,6 +282,11 @@ class Graph:
         own = [o for o in self.inside[s.file] if self.symbols[o].kind in CODE and s.start <= self.symbols[o].start <= s.end]
         return [symbol, *(o for o in own if o != symbol)]
 
+    def all_called(self, target: Target) -> list[int]:
+        """Everything the name could mean, tests left out."""
+        more = [o for o in target.others if not self.is_test(o) and self.symbols[o].kind in CODE | TYPES][:20]
+        return [*target.roots, *(i for o in more for i in self.whole(o))]
+
     def at_lines(self, file: int, start: float, end: float) -> list[int]:
         """The innermost functions or types those lines belong to, or the file itself."""
         near = [s for s in self.inside[file] if self.symbols[s].start <= end and self.symbols[s].end >= start]
