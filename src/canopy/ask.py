@@ -175,7 +175,8 @@ def find(graph: Graph, text: str) -> Target | None:
         return exact
     route = re.search(r"(?:\b(GET|POST|PUT|PATCH|DELETE)\s+)?(/[\w\-/{}.:]*\w[\w\-/{}]*)", text, re.I)
     if route:
-        found = graph.resolve(f"{route[1] or ''} {route[2]}".strip())
+        address = f"{route[1] or ''} {route[2]}".strip()
+        found = graph.resolve(address) or graph.near_route(address)
         if found:
             return found
     best: tuple[int, Target] | None = None
@@ -204,11 +205,12 @@ def follow(graph: Graph, question: str, target: Target, direct: bool = False) ->
         title = f"{count(len(hits), 'place')} {'uses' if len(hits) == 1 else 'use'} {target.label}"
     else:
         title = f"Changing {target.label} can reach {count(len(hits), 'place')}"
-    parts = [
+    parts = [_ending(target)] if target.asked else []
+    parts.append(
         ", ".join(f"{n} in {repo}" for repo, n in groups.most_common()) + "."
         if hits
         else "No callers in the map is a hint, not proof."
-    ]
+    )
     parts.append(
         f"{count(len(tests), 'test file')} {'covers' if len(tests) == 1 else 'cover'} it."
         if tests
@@ -225,6 +227,10 @@ def follow(graph: Graph, question: str, target: Target, direct: bool = False) ->
         "groups": [{"repo": repo, "count": n} for repo, n in groups.most_common()],
         "same": [_row(graph, s) for s in target.others[:8]],
     }
+
+
+def _ending(target: Target) -> str:
+    return f"The map has no {target.asked}, so this is {target.label}, which ends the same way."
 
 
 def _hit(graph: Graph, hit: Hit) -> HitRow:
@@ -286,6 +292,7 @@ def _way(graph: Graph, question: str, one: str, two: str) -> Answer | None:
     if turned:
         start, goal = goal, start
     text = f"It is the other way round: {start.label} uses {goal.label}." if turned else ""
+    text = " ".join([*(_ending(t) for t in (start, goal) if t.asked), text]).strip()
     last = path[-1]
     return {
         **_plain(question, "path", f"{start.label} reaches {goal.label} in {count(len(path), 'step')}", text),
@@ -316,6 +323,12 @@ def _repos(graph: Graph, question: str, a: str, b: str) -> Answer:
             "It only counts routes and packages, never guesses from similar names.",
         )
     title = f"{a} and {b} meet at {count(len(rows), 'route')}" if rows else f"{a} and {b} share a package"
+    unsure = sum(not r["sure"] for x in links for r in x["routes"])
+    if unsure:
+        packages.append(
+            f"{'All' if unsure == len(rows) else unsure} of them are marked as not sure: several repos serve the same address, "
+            "or only the end of it matches."
+        )
     return {**_plain(question, "list", title, " ".join(packages), rows), "repos": [a, b]}
 
 

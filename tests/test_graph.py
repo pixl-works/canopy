@@ -2,7 +2,7 @@ from canopy import ask
 from canopy.bundle import Bundle, File, Symbol
 from canopy.graph import Graph
 from canopy.shapes import Answer
-from conftest import api
+from conftest import api, web
 
 
 def names(answer: Answer) -> list[str]:
@@ -74,3 +74,20 @@ def test_a_path_question_tries_everything_with_that_name() -> None:
     found = ask.answer(Graph([bundle]), "how does start reach Keeper?")
     assert (found["kind"], names(found)) == ("path", ["start"])
     assert found["roots"][0]["path"] == "c.py"
+
+
+def test_an_address_with_another_base_path_is_found_and_says_so(graph: Graph) -> None:
+    for typed in ("GET /v1/api/users/{id}", "/users/{id}"):
+        found = ask.answer(graph, f"What breaks if I change {typed}?")
+        assert found["title"].startswith("Changing GET /api/users/{}")
+        assert f"The map has no {typed}" in found["text"]
+        assert graph.resolve(typed) is None, "comparing work must not guess"
+    assert ask.answer(graph, "GET /v1/{id}")["kind"] in ("list", "none")
+
+
+def test_links_that_are_not_sure_explain_themselves() -> None:
+    twin = api()
+    twin.repo = "api-two"
+    found = ask.answer(Graph([api(), twin, web()]), "how does web connect to api?")
+    assert [row["sure"] for row in found["rows"]] == [False]
+    assert "several repos serve the same address" in found["text"]

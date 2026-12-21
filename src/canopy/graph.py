@@ -55,6 +55,10 @@ class Target:
     roots: list[int]
     files: list[int] = field(default_factory=list)
     others: list[int] = field(default_factory=list)  # more things with the same name
+    asked: str = ""  # the address as typed, when only its end matches a route
+
+
+_ROUTE = re.compile(r"^(?:(GET|POST|PUT|PATCH|DELETE|ANY)\s+)?(/\S*)$", re.I)
 
 
 def _fits(asked: str, served: str) -> bool:
@@ -216,7 +220,7 @@ class Graph:
         return self._as_route(text) or self._as_file(text) or self._as_name(text) or self._as_stem(text)
 
     def _as_route(self, text: str) -> Target | None:
-        match = re.match(r"^(?:(GET|POST|PUT|PATCH|DELETE|ANY)\s+)?(/\S*)$", text, re.I)
+        match = _ROUTE.match(text)
         if not match:
             return None
         method, path = (match[1] or "ANY").upper(), clean(match[2])
@@ -224,6 +228,29 @@ class Graph:
         roots = [r.handler for r in found if r.handler >= 0]
         label = ", ".join(dict.fromkeys(f"{r.method} {r.path}" for r in found))
         return Target(label, list(dict.fromkeys(roots)), sorted({r.file for r in found})) if found else None
+
+    def near_route(self, text: str) -> Target | None:
+        """A route whose address only ends like this one, because a base path is often added in settings.
+
+        Fine for a question, where the answer names the route it used. Comparing work never uses it: a guess is not a match.
+        """
+        match = _ROUTE.match(text.strip())
+        if not match:
+            return None
+        method, path = (match[1] or "ANY").upper(), clean(match[2])
+        if not any(len(part) > 2 and part != "{}" for part in _parts(path)):
+            return None
+        near = {
+            r.path
+            for r in self.routes
+            if _fits(method, r.method) and len(r.path) > 3 and (r.path.endswith(path) or path.endswith(r.path))
+        }
+        gap = min((abs(len(p) - len(path)) for p in near), default=0)
+        best = [p for p in near if abs(len(p) - len(path)) == gap]
+        found = self._as_route(f"{method} {best[0]}") if len(best) == 1 else None
+        if found:
+            found.asked = f"{match[1] or ''} {match[2]}".strip()
+        return found
 
     def _as_file(self, text: str) -> Target | None:
         match = re.match(r"^(?:([\w.-]+):)?([^\s:]*[./][^\s:]*?)(?::(\d+)(?:-(\d+))?)?$", text)
