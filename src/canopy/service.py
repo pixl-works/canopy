@@ -184,5 +184,6 @@ class Canopy:
             ],
             "verdicts": verdicts,
             "waves": decide.waves(works, verdicts),
+            "by_hand": [w.id for w in works if w.blind],
             "commits": {b.repo: b.commit[:10] for b in graph.bundles},
         }

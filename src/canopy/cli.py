@@ -171,6 +171,8 @@ def parallel(
         return
     for number, wave in enumerate(found["waves"], 1):
         out.print(f"[bold]Wave {number}[/bold]  {escape(', '.join(wave))}")
+    if found["by_hand"]:
+        out.print(f"[bold]Decide by hand[/bold]  {escape(', '.join(found['by_hand']))}")
     for v in found["verdicts"]:
         word = {"clash": "clash", "linked": "linked", "none": "no link found", "unknown": "unknown"}[v.verdict]
         out.print(f"  {word}: {escape(v.a)} and {escape(v.b)}. [dim]{escape(v.why)}[/dim]")

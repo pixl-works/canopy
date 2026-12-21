@@ -1,0 +1,66 @@
+from canopy import ask
+from canopy.bundle import Bundle
+from canopy.graph import Graph
+from canopy.shapes import Answer
+from conftest import api
+
+
+def names(answer: Answer) -> list[str]:
+    return [hit["name"] for hit in answer["hits"]]
+
+
+def test_a_change_reaches_the_other_repo_through_the_route(graph: Graph) -> None:
+    found = ask.answer(graph, "What breaks if I change load_user?")
+    assert names(found) == ["get_user", "useUser", "Profile"]
+    assert [hit["route"] for hit in found["hits"]] == ["", "GET /api/users/{}", ""]
+    assert [(group["repo"], group["count"]) for group in found["groups"]] == [("web", 2), ("api", 1)]
+
+
+def test_the_same_place_can_be_named_in_many_ways(graph: Graph) -> None:
+    for text in ("GET /api/users/{id}", "get_user", "src/users.py", "users.py:12", "api:src/users.py:10-11", "users"):
+        target = graph.resolve(text)
+        assert target, text
+        assert 0 in target.roots, text
+
+
+def test_who_uses_it_stops_at_the_first_step(graph: Graph) -> None:
+    assert names(ask.answer(graph, "who uses load_user?")) == ["get_user"]
+
+
+def test_the_way_between_two_things(graph: Graph) -> None:
+    found = ask.answer(graph, "How does Profile reach load_user?")
+    assert found["kind"] == "path"
+    assert names(found) == ["get_user", "useUser", "Profile"]
+
+
+def test_an_unknown_name_says_so(graph: Graph) -> None:
+    found = ask.answer(graph, "What breaks if I change flux_capacitor?")
+    assert found["kind"] == "none"
+    assert not found["hits"]
+
+
+def test_routes_without_a_caller(graph: Graph) -> None:
+    assert [row["label"] for row in ask.answer(graph, "Which routes does nobody call?")["rows"]] == ["GET /health"]
+
+
+def test_strange_questions_do_not_crash(graph: Graph) -> None:
+    for question in (
+        "",
+        "?",
+        "   ",
+        "((((",
+        "how does reach",
+        "what breaks if I change",
+        "\\",
+        "GET",
+        "/",
+        ".:1",
+        "x" * 5000,
+        "ä" * 40,
+    ):
+        assert ask.answer(graph, question)["title"]
+        assert ask.answer(Graph([]), question)["title"]
+
+
+def test_a_bundle_survives_the_disk() -> None:
+    assert Bundle.load(api().dump()) == api()

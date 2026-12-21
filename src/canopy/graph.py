@@ -213,7 +213,7 @@ class Graph:
     def resolve(self, text: str) -> Target | None:
         """What a person or an agent means: a route, a file, lines of a file, or a name."""
         text = text.strip().strip("`'\"").removesuffix("()")
-        return self._as_route(text) or self._as_file(text) or self._as_name(text)
+        return self._as_route(text) or self._as_file(text) or self._as_name(text) or self._as_stem(text)
 
     def _as_route(self, text: str) -> Target | None:
         match = re.match(r"^(?:(GET|POST|PUT|PATCH|DELETE|ANY)\s+)?(/\S*)$", text, re.I)
@@ -262,6 +262,11 @@ class Graph:
 
         best, *others = sorted(found, key=rank, reverse=True)
         return Target(text, self.whole(best), [self.symbols[best].file], others)
+
+    def _as_stem(self, text: str) -> Target | None:
+        """A file named without its ending, such as lease_store."""
+        found = [f for f in self.files if f.path.rsplit("/", 1)[-1].split(".")[0].lower() == text.lower() and not f.test]
+        return self._as_file(min(found, key=lambda f: len(f.path)).path) if found else None
 
     def around(self, symbol: int) -> list[int]:
         s = self.symbols[symbol]

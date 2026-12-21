@@ -1,0 +1,13 @@
+{
+  "$comment": "swarm-standards v1: extend from the app tsconfig (\"extends\": \"./tsconfig.strict.json\")",
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "noUncheckedSideEffectImports": true,
+    "noImplicitOverride": true,
+    "forceConsistentCasingInFileNames": true
+  }
+}

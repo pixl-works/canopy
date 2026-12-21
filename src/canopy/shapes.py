@@ -130,4 +130,5 @@ class Parallel(TypedDict):
     works: list[WorkRow]
     verdicts: list[Verdict]
     waves: list[list[str]]
+    by_hand: list[str]  # the map cannot place these
     commits: dict[str, str]

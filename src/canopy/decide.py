@@ -29,6 +29,11 @@ class Work:
     unknown: list[str] = field(default_factory=list)  # code the map does not have
     reach: dict[int, Hit] = field(default_factory=dict)
 
+    @property
+    def blind(self) -> bool:
+        """The map knows nothing about what this touches."""
+        return bool(self.unknown) and not self.roots
+
 
 @dataclass
 class Verdict:
@@ -97,7 +102,7 @@ def compare(graph: Graph, a: Work, b: Work, hotspots: Sequence[str] = HOTSPOTS) 
     linked = _linked(graph, a, b)
     if linked:
         return linked
-    blind = [w for w in (a, b) if w.unknown and not w.roots]
+    blind = [w for w in (a, b) if w.blind]
     if blind:
         what = _names([p.rsplit("/", 1)[-1] for w in blind for p in w.unknown])
         return Verdict(a.id, b.id, "unknown", f"The map does not know {what} yet. Decide this one by hand.")
@@ -136,20 +141,29 @@ def compare_all(graph: Graph, works: Sequence[Work], hotspots: Sequence[str] = H
 
 
 def waves(works: Sequence[Work], verdicts: Sequence[Verdict]) -> list[list[str]]:
-    """Groups with no known clash or link inside. What others build on comes first. A suggestion, not a promise."""
-    apart: dict[str, set[str]] = {w.id: set() for w in works}
-    carries = dict.fromkeys(apart, 0)
+    """Groups with no known clash or link inside, each after what it builds on. A suggestion, not a promise.
+
+    Work the map cannot place is left out: nobody should read "same group" as "checked".
+    """
+    names = [w.id for w in works if not w.blind]
+    apart: dict[str, set[str]] = {name: set() for name in names}
+    bases: dict[str, set[str]] = {name: set() for name in names}
     for v in verdicts:
-        if v.verdict in ("clash", "linked"):
-            apart[v.a].add(v.b)
-            apart[v.b].add(v.a)
+        if v.verdict not in ("clash", "linked") or v.a not in apart or v.b not in apart:
+            continue
+        apart[v.a].add(v.b)
+        apart[v.b].add(v.a)
         if v.first:
-            carries[v.first] += 1
+            bases[v.b if v.first == v.a else v.a].add(v.first)
     out: list[list[str]] = []
-    for work in sorted(apart, key=lambda w: -carries[w]):
-        home = next((wave for wave in out if not apart[work] & set(wave)), None)
-        if home is None:
-            out.append([work])
-        else:
-            home.append(work)
+    at: dict[str, int] = {}
+    while len(at) < len(names):
+        left = [name for name in names if name not in at]
+        # Two changes can build on each other in a circle. Then the one waiting for the fewest others starts.
+        name = min(left, key=lambda n: len(bases[n] - at.keys()))
+        after = max((at[base] + 1 for base in bases[name] & at.keys()), default=0)
+        at[name] = next((i for i in range(after, len(out)) if not apart[name] & set(out[i])), len(out))
+        if at[name] == len(out):
+            out.append([])
+        out[at[name]].append(name)
     return out

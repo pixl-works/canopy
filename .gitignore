@@ -12,3 +12,5 @@ __pycache__/
 graphify-out/
 /dist/
 web/dist/
+web/.cache/
+src/canopy/web/

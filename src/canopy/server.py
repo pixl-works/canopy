@@ -13,6 +13,8 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException
+from starlette.types import Scope
 
 from canopy import __version__, codegraph, decide, shapes
 from canopy.service import Canopy
@@ -48,6 +50,18 @@ class Options(BaseModel):
 
 class Done(BaseModel):
     ok: bool = True
+
+
+class Page(StaticFiles):
+    """The built page. Its own addresses, such as /p/shop/changes, all load the same file."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as err:
+            if err.status_code != 404 or path.startswith(("api/", "assets/")):
+                raise
+            return await super().get_response("index.html", scope)
 
 
 class Readers:
@@ -94,7 +108,7 @@ def create_app(folder: Path) -> FastAPI:
     app.include_router(_projects(canopy))
     app.include_router(_repos(canopy, readers))
     app.include_router(_answers(canopy))
-    app.mount("/", StaticFiles(directory=WEB, html=True, check_dir=False), name="web")
+    app.mount("/", Page(directory=WEB, html=True, check_dir=False), name="web")
     return app
 
 
