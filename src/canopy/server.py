@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
@@ -56,10 +56,13 @@ class Page(StaticFiles):
     """The built page. Its own addresses, such as /p/shop/changes, all load the same file."""
 
     async def get_response(self, path: str, scope: Scope) -> Response:
+        if not (WEB / "index.html").is_file():
+            return PlainTextResponse("The page is not built yet. Run scripts/build.sh, or install the released package.", 404)
         try:
             return await super().get_response(path, scope)
         except HTTPException as err:
-            if err.status_code != 404 or path.startswith(("api/", "assets/")):
+            # Windows hands the path over with backslashes.
+            if err.status_code != 404 or path.replace("\\", "/").startswith(("api/", "assets/")):
                 raise
             return await super().get_response("index.html", scope)
 

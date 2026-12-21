@@ -59,6 +59,12 @@ def test_a_project_name_never_leaves_the_folder(client: TestClient, canopy: Cano
     assert sorted(p.name for p in folder.parent.iterdir()) == [folder.name]
 
 
+def test_without_a_built_page_it_says_so(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "WEB", tmp_path / "missing")
+    found = client.get("/p/shop")
+    assert (found.status_code, "not built" in found.text) == (404, True)
+
+
 def test_page_addresses_all_load_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "index.html").write_text("the page")
     monkeypatch.setattr(server, "WEB", tmp_path)
