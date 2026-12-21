@@ -1,0 +1,7 @@
+.codegraph/
+dist/
+.impeccable/
+node_modules/
+notes/
+prototypes/round-*/
+.venv/
