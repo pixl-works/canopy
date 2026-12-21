@@ -4,6 +4,7 @@ import { type Answer } from '@/api/types'
 import { trailOf } from '@/lib/trail'
 import { shortPath } from '@/lib/words'
 import { Column } from './column'
+import { places } from './places'
 import { drawWires } from './wires'
 
 interface Props {
@@ -20,6 +21,7 @@ export function Ripple({ answer, picked, onPick }: Props) {
     () => (picked === null ? null : new Set([...answer.roots.map((r) => r.id), ...trailOf(answer, picked).map((h) => h.id)])),
     [answer, picked],
   )
+  const starts = useMemo(() => places(answer.roots), [answer])
   const steps = [...new Set(answer.hits.map((hit) => hit.steps))].sort((a, b) => a - b)
 
   useLayoutEffect(() => {
@@ -44,16 +46,17 @@ export function Ripple({ answer, picked, onPick }: Props) {
       <svg ref={wires} aria-hidden className="pointer-events-none absolute inset-0 size-full overflow-visible max-[899px]:hidden" />
       <section className="relative min-w-0">
         <h3 className="mb-2 text-base">Your change</h3>
-        {answer.roots.slice(0, 8).map((root) => (
-          <div key={root.id}>
-            <h4 className="text-muted mt-3 mb-1 text-[13px] font-normal">{root.repo}</h4>
-            <button type="button" className="node root" data-node={root.id} onClick={() => onPick(null)}>
-              <b>{root.name}</b>
-              <span title={`${root.path}:${root.line}`}>{shortPath(root.path)}</span>
+        {starts.slice(0, 8).map(({ first, ids, more }, i) => (
+          <div key={first.id}>
+            {first.repo !== starts[i - 1]?.first.repo && <h4 className="text-muted mt-3 mb-1 text-[13px] font-normal">{first.repo}</h4>}
+            <button type="button" className="node root" data-node={ids.join(' ')} onClick={() => onPick(null)}>
+              <b>{first.name}</b>
+              <span title={`${first.path}:${first.line}`}>{shortPath(first.path)}</span>
+              {more > 0 && <span>with {more} more in it</span>}
             </button>
           </div>
         ))}
-        {answer.roots.length > 8 && <p className="text-muted text-sm">and {answer.roots.length - 8} more in the same place</p>}
+        {starts.length > 8 && <p className="text-muted text-sm">and {starts.length - 8} more files</p>}
       </section>
       {steps.map((step) => (
         <Column

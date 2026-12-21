@@ -25,6 +25,8 @@ canopy serve                   # opens http://localhost:7117
 
 No repos at hand? `canopy demo` reads three small public ones.
 
+Most repos take a few seconds. A very large one needs patience and memory: Apache Kafka took two minutes and 5.5 GB while reading, and answers in milliseconds afterwards.
+
 ## Ask
 
 In the page or in the terminal:

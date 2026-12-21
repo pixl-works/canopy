@@ -5,7 +5,7 @@ const SVG = 'http://www.w3.org/2000/svg'
 /** Draws a curve from every card to the one it uses. Measured from the page, because cards grow with their text. */
 export function drawWires(svg: SVGSVGElement, hits: HitRow[], on: ReadonlySet<number> | null) {
   const home = svg.getBoundingClientRect()
-  const card = (id: number) => svg.parentElement?.querySelector(`[data-node="${id}"]`)?.getBoundingClientRect()
+  const card = (id: number) => svg.parentElement?.querySelector(`[data-node~="${id}"]`)?.getBoundingClientRect()
   const lines = hits.flatMap((hit) => {
     const [from, to] = [card(hit.via), card(hit.id)]
     if (!from || !to) return []
