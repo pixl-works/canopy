@@ -1,0 +1,32 @@
+# swarm-standards v2 (2026-10-24): shared ruff config, identical to the verified block in
+# guides/python.md (PY-1). Copy into the repo as ruff.toml, or as [tool.ruff] in pyproject.toml;
+# ruff.toml wins over pyproject when both exist. Layer rules (domain/ purity) are import-linter's
+# job, not ruff TID251 (python-agents-cli.md, PYS-6).
+line-length = 130
+target-version = "py311"
+src = ["src", "tests"]
+
+[lint]
+select = [
+  "E", "F", "W", "I", "UP", "B", "SIM", "C90", "PL", "RET", "ARG", "PTH", "S", "ERA", "RUF",
+  "ASYNC", "BLE", "TRY", "G", "PT", "TID", "DTZ", "T20", "C4", "TC", "ANN", "FAST", "PERF",
+]
+ignore = ["PLR2004"]  # magic values: too noisy in parsers and tests
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-args = 5
+max-branches = 12
+max-returns = 6
+max-statements = 50
+
+[lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[lint.flake8-type-checking]
+strict = true
+
+[format]
+quote-style = "double"

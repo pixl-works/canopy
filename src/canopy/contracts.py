@@ -1,0 +1,344 @@
+"""Which HTTP routes a repo serves, which ones it calls, and which packages it shares.
+
+Repos are only ever joined through these declared contracts, never because two names look alike.
+Everything here reads text. Nothing from the repo is imported or executed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from pathlib import Path
+from typing import NamedTuple
+
+import yaml
+
+from canopy import python_routes
+from canopy.bundle import Bundle, Call, Route, is_test
+
+METHODS = ("get", "post", "put", "patch", "delete")
+_VERB = "GET|POST|PUT|PATCH|DELETE"
+_SKIP = re.compile(r"(^|/)(node_modules|dist|build|target|vendor|\.venv|\.git)/|\.min\.js$|\.d\.ts$|\.gen\.|(^|/)schema\.ts$")
+MAX_FILE = 1_000_000
+
+
+class Served(NamedTuple):
+    method: str
+    path: str
+    handler: str
+    file: str
+    line: int
+
+
+class Called(NamedTuple):
+    method: str
+    path: str
+    file: str
+    line: int
+
+
+def clean(path: str) -> str:
+    """One spelling per path: no host, no query, no trailing slash, and every placeholder is {}."""
+    path = re.sub(r"^[a-z]+://[^/]*", "", path.strip())
+    path = re.sub(r"\$\{[^}]*\}|\{[^}]*\}|<[^>]*>|(?<=/):\w+(\([^)]*\))?", "{}", path)
+    path = re.split(r"[?#]", path)[0]
+    path = re.sub(r"^(\{\})+(?=/)", "", path)  # `${BASE}/api/x`: the base is an address, not a segment
+    path = re.sub(r"(?<=[^/{}])\{\}$", "", path)  # `/runs${query}`: a glued-on ending is a query string
+    return "/" + "/".join(part for part in path.split("/") if part)
+
+
+def join(*parts: str) -> str:
+    return "/" + "/".join(p for part in parts for p in part.split("/") if p)
+
+
+def line_of(text: str, at: int) -> int:
+    return text.count("\n", 0, at) + 1
+
+
+# ---- TypeScript and JavaScript -------------------------------------------------------------------------------------
+
+_TEXT = r"[`'\"]((?:\$\{[^}]*\}|https?://)?/?[^`'\"\n]*)[`'\"]"
+_JS_SERVER = re.compile(rf"\b(app|server|fastify|router|\w*Router)\.(get|post|put|patch|delete)\(\s*{_TEXT}\s*,")
+_JS_VERB = re.compile(rf"\b([\w$]+(?:\(\))?)\s*\.\s*({_VERB}|get|post|put|patch|delete)\s*(?:<[^;(]*?>)?\(\s*{_TEXT}")
+_JS_PLAIN = re.compile(rf"\b((?:\w*(?:[Ff]etch|[Rr]equest|[Aa]pi|[Hh]ttp|axios)\w*|get|post|put|patch|del)(?:Json|JSON)?)\s*(?:<[^;(]*?>)?\(\s*{_TEXT}")
+_NEST_CLASS = re.compile(r"@Controller\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?")
+_NEST_VERB = re.compile(r"@(Get|Post|Put|Patch|Delete)\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?\s*\)(?:\s*@\w+\([^)]*\))*\s*(?:async\s+)?(\w+)\s*\(")
+_SERVERS = {"app", "server", "fastify", "router"}
+
+
+def _looks_like_path(text: str) -> bool:
+    return bool(re.match(r"^(https?://[^/]+|\$\{[^}]*\})?/[\w{$:\[-]", text)) and " " not in re.sub(r"\$\{[^}]*\}", "", text)
+
+
+def javascript(text: str, file: str) -> tuple[list[Served], list[Called]]:
+    served, called, taken = list[Served](), list[Called](), set[int]()
+    for m in _JS_SERVER.finditer(text):
+        if m[3].startswith("/"):
+            served.append(Served(m[2].upper(), clean(m[3]), "", file, line_of(text, m.start())))
+            taken.add(m.start(3))
+    prefix = _NEST_CLASS.search(text)
+    if prefix:
+        for m in _NEST_VERB.finditer(text):
+            path = clean(join(prefix[1] or "", m[2] or ""))
+            served.append(Served(m[1].upper(), path, m[3], file, line_of(text, m.start(3))))
+    for m in _JS_VERB.finditer(text):
+        if m.start(3) not in taken and m[1] not in _SERVERS and _looks_like_path(m[3]):
+            called.append(Called(m[2].upper(), clean(m[3]), file, line_of(text, m.start())))
+            taken.add(m.start(3))
+    for m in _JS_PLAIN.finditer(text):
+        if m.start(2) not in taken and _looks_like_path(m[2]):
+            called.append(Called(_js_method(m[1], text[m.end() : m.end() + 240]), clean(m[2]), file, line_of(text, m.start())))
+    return served, called
+
+
+def _js_method(name: str, rest: str) -> str:
+    named = re.match(r"(post|put|patch|del|delete)", name)
+    if named:
+        return {"del": "DELETE"}.get(named[1], named[1].upper())
+    ending = re.search(r"\n\s*\}?\s*\)|\)\s*;", rest)
+    option = re.search(rf"\bmethod\s*:\s*[`'\"]({_VERB})", rest[: ending.end() if ending else None], re.I)
+    return option[1].upper() if option else "GET"
+
+
+# ---- Java and Kotlin -----------------------------------------------------------------------------------------------
+
+_ARGS = r"(\((?:[^()\"]|\"[^\"]*\"|\([^()]*\))*\))?"
+_SPRING = re.compile(rf"@(Get|Post|Put|Patch|Delete|Request)Mapping\b\s*{_ARGS}")
+_JAXRS = re.compile(rf"@({_VERB})\b(?!\w)")
+_JAX_PATH = re.compile(r"@Path\(\s*\"([^\"]*)\"\s*\)")
+_NOTES = re.compile(rf"\s*@[\w.]+\s*{_ARGS}")
+_REST = re.compile(r"\.(getFor\w+|postFor\w+|patchFor\w+|exchange|put|delete)\(\s*([^;]{0,240})")
+_WEB = re.compile(r"\.(get|post|put|patch|delete)\(\)\s*\.uri\(\s*([^;]{0,240})")
+
+
+def _java_paths(args: str) -> list[str]:
+    """The path strings of a mapping annotation, without produces, consumes, params and headers."""
+    named = re.search(r"\b(?:value|path)\s*=\s*(\{[^}]*\}|\"[^\"]*\")", args)
+    if named:
+        return re.findall(r"\"([^\"]*)\"", named[1]) or [""]
+    if re.match(r"\(\s*\w+\s*=", args):
+        return [""]
+    first = re.match(r"\(\s*(\{(?:\s*\"[^\"]*\"\s*,?)*\}|\"[^\"]*\")", args)
+    return re.findall(r"\"([^\"]*)\"", first[1]) if first else [""]
+
+
+def _java_method(kind: str, args: str) -> str:
+    if kind != "Request":
+        return kind.upper()
+    named = re.search(r"\bmethod\s*=\s*\{?\s*(?:RequestMethod\.)?(\w+)", args)
+    return named[1].upper() if named else "ANY"
+
+
+def _java_next(text: str, at: int) -> tuple[bool, str]:
+    """What an annotation sits on: (is it a type?, method name)."""
+    while note := _NOTES.match(text, at):
+        at = note.end()
+    head = text[at : at + 400]
+    kind = re.match(r"[\w\s]*\b(class|interface|object)\s+\w+", head)
+    if kind and "(" not in kind[0]:
+        return True, ""
+    name = re.search(r"(\w+)\s*\(", head)
+    return False, name[1] if name else ""
+
+
+def java(text: str, file: str) -> tuple[list[Served], list[Called]]:
+    served, called = list[Served](), list[Called]()
+    prefixes, feign = [""], "@FeignClient" in text
+    for m in _SPRING.finditer(text):
+        args = m[2] or ""
+        on_type, name = _java_next(text, m.end())
+        if on_type:
+            prefixes = _java_paths(args)
+            continue
+        for path in (clean(join(a, b)) for a in prefixes for b in _java_paths(args)):
+            line = line_of(text, m.start())
+            if feign:
+                called.append(Called(_java_method(m[1], args), path, file, line))
+            else:
+                served.append(Served(_java_method(m[1], args), path, name, file, line))
+    served += _jaxrs(text, file)
+    for m in [*_REST.finditer(text), *_WEB.finditer(text)]:
+        path = _java_text(m[2])
+        if path:
+            called.append(Called(_rest_method(m[1], m[2]), clean(path), file, line_of(text, m.start())))
+    return served, called
+
+
+def _jaxrs(text: str, file: str) -> list[Served]:
+    if "@Path" not in text:
+        return []
+    first = _JAX_PATH.search(text)
+    prefix = first[1] if first and _java_next(text, first.end())[0] else ""
+    out = []
+    for m in _JAXRS.finditer(text):
+        start = max(text.rfind(c, 0, m.start()) for c in ";{}") + 1
+        name = _java_next(text, m.end())[1]
+        block = text[start : m.end() + 300].split(f" {name}(")[0] if name else text[start : m.end()]
+        own = _JAX_PATH.search(block)
+        out.append(Served(m[1], clean(join(prefix, own[1] if own else "")), name, file, line_of(text, m.start())))
+    return out
+
+
+def _java_text(args: str) -> str:
+    """The first argument as a path: string pieces joined, anything else becomes a placeholder."""
+    first = re.match(r"((?:\"[^\"]*\"|[^,\"()]|\((?:[^()]|\([^()]*\))*\))*)", args)
+    pieces = [p.strip() for p in re.findall(r"\"[^\"]*\"|[^\"+]+", first[1] if first else "") if p.strip()]
+    text = "".join(p.strip('"') if p.startswith('"') else "{x}" for p in pieces)
+    return text if re.search(r"/\w", re.sub(r"^https?://", "", text)) and " " not in text else ""
+
+
+def _rest_method(name: str, args: str) -> str:
+    if name == "exchange":
+        named = re.search(rf"HttpMethod\.({_VERB})", args)
+        return named[1] if named else "ANY"
+    return re.sub(r"For\w+", "", name).upper()
+
+
+# ---- OpenAPI and packages ------------------------------------------------------------------------------------------
+
+
+def openapi(path: Path) -> list[tuple[str, str, str]]:
+    """(method, full path, operation id) for every operation in an OpenAPI or Swagger file."""
+    try:
+        raw = path.read_text("utf-8", "replace")
+        body = json.loads(raw) if path.suffix == ".json" else yaml.load(raw, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: S506
+    except (OSError, ValueError, yaml.YAMLError, RecursionError):
+        return []
+    if not isinstance(body, dict) or not ("openapi" in body or "swagger" in body) or not isinstance(body.get("paths"), dict):
+        return []
+    servers = body.get("servers")
+    first = servers[0].get("url", "") if isinstance(servers, list) and servers and isinstance(servers[0], dict) else ""
+    base = str(body.get("basePath") or first or "")
+    base = re.sub(r"^[a-z]+://[^/]*", "", base)
+    out = []
+    for route, operations in body["paths"].items():
+        for method, detail in (operations or {}).items():
+            if method in METHODS and isinstance(detail, dict):
+                out.append((method.upper(), clean(join("" if "{" in base else base, str(route))), str(detail.get("operationId", ""))))
+    return out
+
+
+def with_openapi(served: list[Served], operations: list[tuple[str, str, str]]) -> list[Served]:
+    """Give routes found in code the full path from the OpenAPI file, matched by ending or by operation name.
+
+    An operation without any handler in this repo is ignored: a client may carry the server's file just to read it.
+    """
+    known = {(s.method, s.path) for s in served}
+    full = [op for op in operations if (op[0], op[1]) not in known]
+    out = []
+    for route in served:
+        fits = [op for op in full if op[0] in (route.method, "ANY") and _same_route(route, op)]
+        out.append(route._replace(path=fits[0][1]) if len(fits) == 1 else route)
+    return out
+
+
+def _same_route(route: Served, op: tuple[str, str, str]) -> bool:
+    ends = route.path != "/" and op[1].endswith(route.path)
+    named = bool(route.handler) and (op[2] == route.handler or op[2].startswith(route.handler + "_"))
+    return (ends and named) or (named and route.path == "/") or (ends and not op[2])
+
+
+def packages(root: Path, files: list[str]) -> tuple[list[str], list[str]]:
+    """Package names this repo publishes, and names it depends on."""
+    gives, needs = set[str](), set[str]()
+    for path in files:
+        name = path.rsplit("/", 1)[-1]
+        if _SKIP.search(path) or name not in ("package.json", "pyproject.toml", "pom.xml"):
+            continue
+        try:
+            text = (root / path).read_text("utf-8", "replace")
+            {"package.json": _npm, "pyproject.toml": _python, "pom.xml": _maven}[name](text, gives, needs)
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return sorted(gives), sorted(needs - gives)
+
+
+def _npm(text: str, gives: set[str], needs: set[str]) -> None:
+    body = json.loads(text)
+    if body.get("name"):
+        gives.add(f"npm:{body['name']}")
+    for group in ("dependencies", "devDependencies", "peerDependencies"):
+        needs |= {f"npm:{name}" for name in body.get(group) or {}}
+
+
+def _python(text: str, gives: set[str], needs: set[str]) -> None:
+    project = tomllib.loads(text).get("project") or {}
+    if project.get("name"):
+        gives.add("pypi:" + re.sub(r"[-_.]+", "-", project["name"]).lower())
+    for need in project.get("dependencies") or []:
+        name = re.match(r"[\w.-]+", need)
+        if name:
+            needs.add("pypi:" + re.sub(r"[-_.]+", "-", name[0]).lower())
+
+
+def _maven(text: str, gives: set[str], needs: set[str]) -> None:
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    pair = r"<groupId>\s*([^<\s]+)\s*</groupId>\s*<artifactId>\s*([^<\s]+)\s*</artifactId>"
+    needs |= {f"maven:{g}:{a}" for g, a in re.findall(rf"<dependency>\s*{pair}", text)}
+    parent = re.search(rf"<parent>\s*{pair}", text)
+    own = re.sub(r"<(parent|dependencies|dependencyManagement|build|profiles)>.*?</\1>", "", text, flags=re.S)
+    artifact, group = re.search(r"<artifactId>\s*([^<\s]+)", own), re.search(r"<groupId>\s*([^<\s]+)", own)
+    if artifact:
+        gives.add(f"maven:{group[1] if group else parent[1] if parent else ''}:{artifact[1]}")
+
+
+# ---- Putting it into the bundle ------------------------------------------------------------------------------------
+
+
+def scan(root: Path, bundle: Bundle) -> None:
+    """Add routes, calls and packages to a bundle that already has files and symbols."""
+    served, called, sources, operations = list[Served](), list[Called](), dict[str, str](), list[tuple[str, str, str]]()
+    for file in root.rglob("*"):
+        path = file.relative_to(root).as_posix()
+        if _SKIP.search(path) or not file.is_file() or file.stat().st_size > MAX_FILE * 5:
+            continue
+        if re.search(r"(openapi|swagger|api-docs)[^/]*\.(json|ya?ml)$|(^|/)api\.ya?ml$", path, re.I):
+            operations += openapi(file)
+        elif file.stat().st_size <= MAX_FILE and file.suffix in (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".java", ".kt"):
+            sources[path] = file.read_text("utf-8", "replace")
+    for path, text in sources.items():
+        if not path.endswith(".py"):
+            one, two = (java if path.endswith((".java", ".kt")) else javascript)(text, path)
+            served += one
+            called += two
+    one, two = python_routes.scan({p: t for p, t in sources.items() if p.endswith(".py")})
+    served += [Served(m, clean(p), h, f, n) for m, p, h, f, n in one]
+    called += [Called(m, clean(p), f, n) for m, p, f, n in two]
+    _attach(bundle, with_openapi([s for s in served if not is_test(s.file)], operations), called)
+    names = [p for p in _manifests(root) if not is_test(p) and not re.search(r"(^|/)(fixtures?|examples?|samples?|templates?)/", p)]
+    bundle.provides, bundle.needs = packages(root, names)
+
+
+def _manifests(root: Path) -> list[str]:
+    """Package files at the top or up to two folders down, so monorepos count and buried sample projects do not."""
+    names = ("package.json", "pyproject.toml", "pom.xml")
+    return [p.relative_to(root).as_posix() for depth in ("", "*/", "*/*/") for n in names for p in root.glob(depth + n)]
+
+
+def _attach(bundle: Bundle, served: list[Served], called: list[Called]) -> None:
+    number = {f.path: i for i, f in enumerate(bundle.files)}
+    inside: dict[int, list[int]] = {}
+    for i, symbol in enumerate(bundle.symbols):
+        inside.setdefault(symbol.file, []).append(i)
+
+    def owner(file: int, line: int, name: str = "") -> int:
+        own = [i for i in inside.get(file, []) if bundle.symbols[i].kind != "file"]
+        if name:
+            near = [i for i in own if bundle.symbols[i].name == name]
+            if near:
+                return min(near, key=lambda i: abs(bundle.symbols[i].start - line))
+        around = [i for i in own if bundle.symbols[i].start <= line <= bundle.symbols[i].end]
+        code = [i for i in around if bundle.symbols[i].kind in ("function", "method", "component")] or around
+        if code:
+            return min(code, key=lambda i: bundle.symbols[i].end - bundle.symbols[i].start)
+        return next((i for i in inside.get(file, []) if bundle.symbols[i].kind == "file"), -1)
+
+    for s in dict.fromkeys(served):
+        if s.file in number:
+            at = number[s.file]
+            bundle.routes.append(Route(s.method, s.path, owner(at, s.line, s.handler), at, s.line))
+    for c in dict.fromkeys(called):
+        if c.file in number:
+            at = number[c.file]
+            bundle.calls.append(Call(c.method, c.path, owner(at, c.line), at, c.line))

@@ -1,0 +1,140 @@
+"""Where Canopy keeps things: a folder per project, and in it a folder per repo. Plain files, no database."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import tempfile
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from canopy.bundle import Bundle
+
+_KEY = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
+
+
+@dataclass
+class Source:
+    key: str
+    name: str
+    address: str
+    state: str = "waiting"  # waiting | reading | ready | failed
+    note: str = ""  # the current step, or the raw error
+    read_at: str = ""
+
+
+def home() -> Path:
+    return Path(os.environ.get("CANOPY_HOME") or Path.home() / ".canopy")
+
+
+def key_of(name: str) -> str:
+    key = re.sub(r"[^a-z0-9._-]+", "-", name.strip().lower()).strip("-._")[:80]
+    if not key:
+        raise ValueError("Give it a name with at least one letter or number.")
+    return key
+
+
+def _read(path: Path) -> dict[str, Any]:
+    body = json.loads(path.read_text("utf-8"))
+    return body if isinstance(body, dict) else {}
+
+
+def _write(path: Path, raw: bytes) -> None:
+    """Write next to the target and swap, so a reader never sees half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".new-")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(raw)
+        Path(name).replace(path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+
+
+def _json(body: dict[str, Any]) -> bytes:
+    return json.dumps(body, indent=2, ensure_ascii=False).encode()
+
+
+class Store:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+
+    # ---- projects ----
+
+    def _place(self, project: str) -> Path:
+        path = self.folder / "projects" / project
+        if not _KEY.match(project) or not (path / "project.json").is_file():
+            raise KeyError(f"There is no project called {project}.")
+        return path
+
+    def projects(self) -> dict[str, str]:
+        """key -> name"""
+        found = sorted((self.folder / "projects").glob("*/project.json"))
+        return {path.parent.name: str(_read(path).get("name") or path.parent.name) for path in found}
+
+    def add_project(self, name: str) -> str:
+        key = key_of(name)
+        path = self.folder / "projects" / key / "project.json"
+        if not path.exists():
+            _write(path, _json({"name": name.strip()}))
+        return key
+
+    def remove_project(self, project: str) -> None:
+        shutil.rmtree(self._place(project))
+
+    def options(self, project: str) -> dict[str, Any]:
+        return _read(self._place(project) / "project.json")
+
+    def set_options(self, project: str, **changed: Any) -> dict[str, Any]:  # noqa: ANN401 - plain JSON values
+        body = {**self.options(project), **changed}
+        _write(self._place(project) / "project.json", _json(body))
+        return body
+
+    # ---- repos ----
+
+    def sources(self, project: str) -> list[Source]:
+        return [Source(**_read(path)) for path in sorted(self._place(project).glob("*/source.json"))]
+
+    def source(self, project: str, key: str) -> Source:
+        path = self._place(project) / key / "source.json"
+        if not _KEY.match(key) or not path.is_file():
+            raise KeyError(f"There is no repo called {key} in this project.")
+        return Source(**_read(path))
+
+    def add_source(self, project: str, name: str, address: str) -> Source:
+        """The same address twice is the same repo. Another repo with the same name gets a number."""
+        known = self.sources(project)
+        same = next((s for s in known if s.address == address), None)
+        if same:
+            return same
+        taken, wanted = {s.key for s in known}, key_of(name)
+        number = next(n for n in range(1, len(taken) + 2) if (wanted if n == 1 else f"{wanted}-{n}") not in taken)
+        end = "" if number == 1 else f"-{number}"
+        source = Source(wanted + end, name + end, address)
+        self.save_source(project, source)
+        return source
+
+    def save_source(self, project: str, source: Source) -> None:
+        _write(self._place(project) / key_of(source.key) / "source.json", _json(asdict(source)))
+
+    def remove_source(self, project: str, key: str) -> None:
+        self.source(project, key)
+        shutil.rmtree(self._place(project) / key)
+
+    # ---- indexes ----
+
+    def save_bundle(self, project: str, key: str, bundle: Bundle) -> None:
+        self.source(project, key)
+        _write(self._place(project) / key / "bundle.gz", bundle.dump())
+
+    def bundles(self, project: str) -> list[Bundle]:
+        return [Bundle.load(path.read_bytes()) for path in sorted(self._place(project).glob("*/bundle.gz"))]
+
+    def stamp(self, project: str) -> tuple[tuple[str, int], ...]:
+        """Changes whenever an index was added, replaced or removed. The page uses it to know when to load again."""
+        found = sorted(self._place(project).glob("*/bundle.gz"))
+        return tuple((path.parent.name, path.stat().st_mtime_ns) for path in found)

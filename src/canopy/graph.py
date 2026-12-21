@@ -1,0 +1,338 @@
+"""One project in memory: the symbols of every repo, joined by code links and by declared routes."""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple
+
+from canopy.bundle import Bundle, Call, File, Symbol
+from canopy.contracts import clean
+
+CODE = {"function", "method", "component"}
+TYPES = {"class", "interface", "struct", "trait", "enum", "object"}
+DEPTH = 4
+_COMMON = re.compile(r"^/((api/)?(health|healthz|livez|readyz|ready|live|metrics|status|version|info))?$")
+
+
+class Use(NamedTuple):
+    symbol: int
+    route: int  # -1 for a plain code link, else the route it goes through
+
+
+class Hit(NamedTuple):
+    symbol: int
+    steps: int
+    via: int
+    route: int
+
+
+class Served(NamedTuple):
+    repo: int
+    method: str
+    path: str
+    handler: int
+    file: int
+    line: int
+
+
+class Link(NamedTuple):
+    """A call that lands on a route. `sure` is False when only the end of the path matched, or several repos serve it."""
+
+    repo: int
+    caller: int
+    route: int
+    sure: bool
+
+
+@dataclass
+class Target:
+    label: str
+    roots: list[int]
+    files: list[int] = field(default_factory=list)
+    others: list[int] = field(default_factory=list)  # more things with the same name
+
+
+def _fits(asked: str, served: str) -> bool:
+    return asked == served or "ANY" in (asked, served)
+
+
+def _parts(path: str) -> list[str]:
+    return [p for p in path.split("/") if p]
+
+
+class Graph:
+    def __init__(self, bundles: list[Bundle]) -> None:
+        self.bundles = bundles
+        self.files: list[File] = []
+        self.repo_of: list[int] = []  # file -> repo
+        self.symbols: list[Symbol] = []  # with project-wide file numbers
+        self.users: list[list[Use]] = []
+        self.uses: list[list[Use]] = []
+        self.routes: list[Served] = []
+        self.links: list[Link] = []
+        self.file_at: dict[tuple[int, str], int] = {}
+        self.inside: dict[int, list[int]] = defaultdict(list)
+        calls: list[tuple[int, Call, int]] = []
+        for repo, bundle in enumerate(bundles):
+            files, symbols = len(self.files), len(self.symbols)
+            self.file_at.update({(repo, f.path): files + i for i, f in enumerate(bundle.files)})
+            self.files += bundle.files
+            self.repo_of += [repo] * len(bundle.files)
+            for i, symbol in enumerate(bundle.symbols):
+                self.inside[symbol.file + files].append(symbols + i)
+                self.symbols.append(symbol._replace(file=symbol.file + files))
+                self.users.append([])
+                self.uses.append([])
+            for user, used in bundle.edges:
+                self._join(user + symbols, used + symbols, -1)
+            for x in bundle.routes:
+                handler = x.handler + symbols if x.handler >= 0 else -1
+                self.routes.append(Served(repo, x.method, x.path, handler, x.file + files, x.line))
+            calls += [(repo, c, c.caller + symbols if c.caller >= 0 else -1) for c in bundle.calls]
+        self._connect(calls)
+        leaning: list[set[int]] = [set() for _ in self.files]
+        for used, users in enumerate(self.users):
+            home = self.symbols[used].file
+            leaning[home].update(self.symbols[u.symbol].file for u in users)
+        self.height = [len(s - {i}) for i, s in enumerate(leaning)]  # how many other files lean on a file
+
+    def _join(self, user: int, used: int, route: int) -> None:
+        self.users[used].append(Use(user, route))
+        self.uses[user].append(Use(used, route))
+
+    # ---- routes across repos ----
+
+    def _connect(self, calls: list[tuple[int, Call, int]]) -> None:
+        exact: dict[str, list[int]] = defaultdict(list)
+        length: dict[int, list[int]] = defaultdict(list)
+        for i, route in enumerate(self.routes):
+            exact[route.path].append(i)
+            length[len(_parts(route.path))].append(i)
+        known: dict[tuple[int, str, str], tuple[list[int], bool]] = {}
+        for repo, call, caller in calls:
+            key = (repo, call.method, call.path)
+            if key not in known:
+                known[key] = self._landing(repo, call, exact, length)
+            found, sure = known[key]
+            for i in found:
+                self.links.append(Link(repo, caller, i, sure))
+                handler = self.routes[i].handler
+                if caller >= 0 and handler >= 0 and caller != handler:
+                    self._join(caller, handler, i)
+
+    def _landing(
+        self, repo: int, call: Call, exact: dict[str, list[int]], length: dict[int, list[int]]
+    ) -> tuple[list[int], bool]:
+        """The routes a call means, and whether that is certain."""
+        parts = _parts(call.path)
+        found = [i for i in exact[call.path] if _fits(call.method, self.routes[i].method)]
+        if not found:
+            same = [i for i in length[len(parts)] if _fits(call.method, self.routes[i].method)]
+            found = [i for i in same if all(r in (c, "{}") for c, r in zip(parts, _parts(self.routes[i].path), strict=True))]
+        sure = bool(found)
+        if not found and any(len(p) > 2 and p != "{}" for p in parts) and not _COMMON.match(call.path):
+            found = [
+                i
+                for i, r in enumerate(self.routes)
+                if _fits(call.method, r.method) and len(r.path) > 3 and (r.path.endswith(call.path) or call.path.endswith(r.path))
+            ]
+            if len(found) != 1:
+                return [], False
+        own = [i for i in found if self.routes[i].repo == repo]
+        if own:
+            return own, sure
+        homes = {self.routes[i].repo for i in found}
+        if len(homes) > 1 and (len(homes) > 3 or _COMMON.match(call.path)):
+            return [], False
+        return found, sure and len(homes) == 1
+
+    def between(self) -> list[dict[str, Any]]:
+        """Every pair of repos that is connected, with the routes and packages behind it."""
+        routes: dict[tuple[int, int], dict[int, dict[str, Any]]] = defaultdict(dict)
+        for link in self.links:
+            home = self.routes[link.route].repo
+            if link.repo == home or (link.caller >= 0 and self.is_test(link.caller)):
+                continue
+            row = routes[link.repo, home].setdefault(link.route, {"sure": link.sure, "callers": set()})
+            row["callers"] |= {link.caller} if link.caller >= 0 else set()
+        packages: dict[tuple[int, int], list[str]] = defaultdict(list)
+        for a, one in enumerate(self.bundles):
+            for b, two in enumerate(self.bundles):
+                shared = sorted(set(one.needs) & set(two.provides)) if a != b else []
+                if shared:
+                    packages[a, b] = shared
+        return [
+            {
+                "from": self.bundles[a].repo,
+                "to": self.bundles[b].repo,
+                "packages": packages.get((a, b), []),
+                "routes": [
+                    {**self.route(i), "sure": row["sure"], "callers": [self.about(s) for s in sorted(row["callers"])]}
+                    for i, row in sorted(routes.get((a, b), {}).items(), key=lambda x: self.routes[x[0]].path)
+                ],
+            }
+            for a, b in sorted({*routes, *packages})
+        ]
+
+    # ---- describing things ----
+
+    def repo(self, symbol: int) -> int:
+        return self.repo_of[self.symbols[symbol].file]
+
+    def is_test(self, symbol: int) -> bool:
+        return self.files[self.symbols[symbol].file].test
+
+    def about(self, symbol: int) -> dict[str, Any]:
+        s = self.symbols[symbol]
+        return {
+            "id": symbol,
+            "name": s.name,
+            "kind": s.kind,
+            "repo": self.bundles[self.repo_of[s.file]].repo,
+            "path": self.files[s.file].path,
+            "line": s.start,
+            "file": s.file,
+            "test": self.files[s.file].test,
+        }
+
+    def route(self, route: int) -> dict[str, Any]:
+        r = self.routes[route]
+        return {
+            "label": f"{r.method} {r.path}",
+            "repo": self.bundles[r.repo].repo,
+            "path": self.files[r.file].path,
+            "line": r.line,
+            "handler": r.handler,
+        }
+
+    # ---- finding things ----
+
+    def resolve(self, text: str) -> Target | None:
+        """What a person or an agent means: a route, a file, lines of a file, or a name."""
+        text = text.strip().strip("`'\"").removesuffix("()")
+        return self._as_route(text) or self._as_file(text) or self._as_name(text)
+
+    def _as_route(self, text: str) -> Target | None:
+        match = re.match(r"^(?:(GET|POST|PUT|PATCH|DELETE|ANY)\s+)?(/\S*)$", text, re.I)
+        if not match:
+            return None
+        method, path = (match[1] or "ANY").upper(), clean(match[2])
+        found = [r for r in self.routes if r.path == path and _fits(method, r.method)]
+        roots = [r.handler for r in found if r.handler >= 0]
+        label = ", ".join(dict.fromkeys(f"{r.method} {r.path}" for r in found))
+        return Target(label, list(dict.fromkeys(roots)), sorted({r.file for r in found})) if found else None
+
+    def _as_file(self, text: str) -> Target | None:
+        match = re.match(r"^(?:([\w.-]+):)?([^\s:]*[./][^\s:]*?)(?::(\d+)(?:-(\d+))?)?$", text)
+        if not match:
+            return None
+        repo, path = match[1], match[2].removeprefix("./")
+        found = [
+            i
+            for i, f in enumerate(self.files)
+            if (f.path == path or f.path.endswith("/" + path)) and (not repo or self.bundles[self.repo_of[i]].repo == repo)
+        ]
+        if not found:
+            return None
+        file = min(found, key=lambda i: (self.files[i].path != path, len(self.files[i].path)))
+        if match[3]:
+            start = float(match[3])
+            roots = self.at_lines(file, start, float(match[4] or start))
+        else:
+            roots = [s for s in self.inside[file] if self.symbols[s].kind in CODE | TYPES | {"file"}]
+        name = f"{self.files[file].path}{':' + match[3] if match[3] else ''}"
+        return Target(name, roots, [file])
+
+    def _as_name(self, text: str) -> Target | None:
+        owner, _, name = text.replace("::", ".").replace("#", ".").rpartition(".")
+        exact = [i for i, s in enumerate(self.symbols) if s.name == name and s.kind != "file"]
+        found = exact or [i for i, s in enumerate(self.symbols) if s.name.lower() == name.lower() and s.kind != "file"]
+        if not found or not name:
+            return None
+
+        def rank(i: int) -> tuple[bool, bool, bool, int]:
+            s = self.symbols[i]
+            near = bool(owner) and (owner in self.files[s.file].path or any(self.symbols[o].name == owner for o in self.around(i)))
+            return near, not self.is_test(i), s.kind in CODE | TYPES, len(self.users[i])
+
+        best, *others = sorted(found, key=rank, reverse=True)
+        return Target(text, self.whole(best), [self.symbols[best].file], others)
+
+    def around(self, symbol: int) -> list[int]:
+        s = self.symbols[symbol]
+        return [o for o in self.inside[s.file] if o != symbol and self.symbols[o].start <= s.start and self.symbols[o].end >= s.end]
+
+    def whole(self, symbol: int) -> list[int]:
+        """A type stands for itself and its members."""
+        s = self.symbols[symbol]
+        if s.kind not in TYPES:
+            return [symbol]
+        own = [o for o in self.inside[s.file] if self.symbols[o].kind in CODE and s.start <= self.symbols[o].start <= s.end]
+        return [symbol, *(o for o in own if o != symbol)]
+
+    def at_lines(self, file: int, start: float, end: float) -> list[int]:
+        """The innermost functions or types those lines belong to, or the file itself."""
+        near = [s for s in self.inside[file] if self.symbols[s].start <= end and self.symbols[s].end >= start]
+        code = [s for s in near if self.symbols[s].kind in CODE]
+        rest = [s for s in near if self.symbols[s].kind not in CODE | {"file", "parameter"}]
+
+        def holds(a: int, b: int) -> bool:
+            x, y = self.symbols[a], self.symbols[b]
+            return a != b and x.start <= y.start and x.end >= y.end and (x.end - x.start) > (y.end - y.start)
+
+        inner = [s for s in code if not any(holds(s, o) for o in code)]
+        inner += [s for s in rest if not any(holds(s, o) or holds(o, s) for o in code) and not any(holds(s, o) for o in rest)]
+        return inner or [s for s in self.inside[file] if self.symbols[s].kind == "file"]
+
+    def search(self, text: str, limit: int = 12) -> list[dict[str, Any]]:
+        words = text.strip().lower()
+        if len(words) < 2:
+            return []
+        out: list[tuple[int, dict[str, Any]]] = []
+        for i, r in enumerate(self.routes):
+            label = f"{r.method} {r.path}"
+            if words in label.lower():
+                out.append((500 - len(r.path), {"type": "route", "target": label, **self.route(i)}))
+        for i, s in enumerate(self.symbols):
+            name = s.name.lower()
+            if words not in name or s.kind in ("file", "parameter") or self.is_test(i):
+                continue
+            score = (900 if name == words else 300 if name.startswith(words) else 0) + min(len(self.users[i]), 99)
+            row = self.about(i)
+            out.append((score, {"type": "symbol", "label": s.name, "target": f"{row['repo']}:{row['path']}:{s.start}", **row}))
+        for i, f in enumerate(self.files):
+            if words in f.path.lower():
+                score = (400 if words in f.path.lower().rsplit("/", 1)[-1] else 20) + min(self.height[i], 60) - 200 * f.test
+                repo = self.bundles[self.repo_of[i]].repo
+                label = f.path.rsplit("/", 1)[-1]
+                out.append((score, {"type": "file", "label": label, "target": f"{repo}:{f.path}", "repo": repo, "path": f.path, "file": i}))
+        return [row for _, row in sorted(out, key=lambda x: -x[0])[:limit]]
+
+    # ---- following links ----
+
+    def impact(self, roots: list[int] | set[int], depth: int = DEPTH) -> list[Hit]:
+        """Everything that uses the roots, step by step, across repos. Nearest first."""
+        seen, ring, out = set(roots), sorted(roots), list[Hit]()
+        for steps in range(1, depth + 1):
+            following = []
+            for used in ring:
+                for user, route in self.users[used]:
+                    if user not in seen:
+                        seen.add(user)
+                        following.append(user)
+                        out.append(Hit(user, steps, used, route))
+            ring = following
+        return out
+
+    def path(self, start: list[int], goal: list[int], depth: int = 10) -> list[Hit]:
+        """The shortest way `start` comes to use `goal`. Empty when there is none."""
+        wanted, by = set(start), {h.symbol: h for h in self.impact(goal, depth)}
+        ends = [h for h in by.values() if h.symbol in wanted]
+        if not ends:
+            return []
+        out = [min(ends, key=lambda h: h.steps)]
+        while out[-1].via in by:
+            out.append(by[out[-1].via])
+        return out
