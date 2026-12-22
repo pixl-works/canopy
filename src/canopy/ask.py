@@ -134,7 +134,7 @@ _NOBODY = (
 )
 _DEAD = re.compile(rf"(route|endpoint|api)s?\b.*{_NOBODY}|{_NOBODY}.*(route|endpoint|api)", re.I)
 _TOP = re.compile(r"\b(tallest|most (used|important|depended)|leans? on|load.?bearing|hotspots?)\b", re.I)
-_USES = re.compile(r"\b(who|what|where|which)\b.*\b(calls?|uses?|used|called)\b", re.I)
+_USES = re.compile(r"\b(who|what|where|which)\b.*\b(calls?|uses?|used|called)\b|\bany(?:thing|one|body)\s+(?:use|call)\b", re.I)
 _FAR = re.compile(r"\b(through|indirect(ly)?|eventually|transitive(ly)?)\b", re.I)
 _WAYS = (
     re.compile(
@@ -150,25 +150,27 @@ _WAYS = (
     ),
     re.compile(r"^(?:from\s+)?(\S+)\s*(?:->|→|=>|\bto\b)\s*(\S+?)[?.!]*$", re.I),
 )
-_VERBS = r"(?:call|use|depend on|rely on|need|import|lean on|talk to|go through|invoke)"
-_DOES = r"(?:calls|uses|needs|imports|invokes|depends on|relies on|leans on|talks to)"
-_HOW = r"(?:(?:directly|itself|actually|really|internally|also)\s+)*"
-_SORT = r"(?:function|class|method|file|module|route|component|hook|service)"
-_END = r"(?:\s+(?:directly|itself|internally|here|in (?:this|the|our) (?:project|repo|code|codebase)))*[?.!]*$"
+_VERBS = (
+    r"(?:call|use|depend (?:up)?on|rely (?:up)?on|need|import|lean on|talk to|go through|invoke"
+    r"|require|render|trigger|run|execute|hit|consume)"
+)
+_DOES = r"(?:calls|uses|needs|imports|invokes|requires|renders|triggers|runs|depends on|relies on|leans on|talks to)"
+_KIND = r"(?:python|java|react|function|class|method|file|module|route|component|hook|service|helper|script|test)s?"
+_SORT = re.compile(rf"{_KIND}$", re.I)
+_HERE = re.compile(r"\s+(?:in|within|inside|of) (?:this|the|our|my) (?:project|repo|repository|code|codebase|app)\b", re.I)
+_END = r"(?:\s+(?:\w+ly|itself|here))*[?.!]*$"
+# Who does the calling stands between "does" and the verb, or before "calls" at the very end.
 _OUT = (
+    re.compile(rf"\b(?:what|who|which)\b.*?\b(?:does|do|can|will|would)\s+(?!{_VERBS}\b)(.+?)\s+{_VERBS}\b", re.I),
+    re.compile(rf"\bwhat\s+((?:(?:the|{_KIND})\s+)*\S+)\s+(?:\w+ly\s+)?{_DOES}{_END}", re.I),
+    re.compile(rf"^(\S+)\s+{_DOES}\s+(?:what|which)\b", re.I),
     re.compile(
-        rf"\b(?:what|who|which)\b.*?\b(?:does|do|can|will)\s+((?:(?:the|{_SORT}|GET|POST|PUT|PATCH|DELETE)\s+)*\S+)(?:\s+{_SORT})?"
-        rf"\s+{_HOW}{_VERBS}\b",
-        re.I,
-    ),
-    re.compile(rf"\bwhat\s+(\S+)\s+{_HOW}{_DOES}{_END}", re.I),
-    re.compile(
-        r"\b(?:what|which\b.*?|everything)\s+(?:(?:is|are|gets?)\s+)?(?:directly\s+)?(?:called|used|needed|invoked)"
+        r"\b(?:what|which\b.*?|everything)\s+(?:(?:is|are|gets?)\s+)?(?:\w+ly\s+)?(?:called|used|needed|invoked)"
         rf"\s+(?:by|from|in|inside)\s+(.+?){_END}",
         re.I,
     ),
     re.compile(rf"\b(?:dependenc(?:y|ies)|callees|outgoing calls)\s+(?:of|from|for)\s+(.+?){_END}", re.I),
-    re.compile(rf"\b(?:everything|all|functions|things)\s+(?:that\s+)?(\S+)\s+{_HOW}{_VERBS}s?{_END}", re.I),
+    re.compile(rf"\b(?:everything|all|functions|things)\s+(?:that\s+)?(\S+)\s+(?:\w+ly\s+)?{_VERBS}s?{_END}", re.I),
 )
 _ANYONE = {
     "i",
@@ -185,10 +187,14 @@ _ANYONE = {
     "most",
     "all",
     "others",
-    "code",
 }
+# "What does a change to X need" is about those who use X, not about what X uses.
+_TURNED = re.compile(
+    r"(?<![\w./])(callers?|users?|consumers?|change|changes|changing|editing|removing|deleting|renaming|refactoring|if|when)(?![\w/]|\.\w)",
+    re.I,
+)
 _CODE = re.compile(r"[a-z][A-Z]|_|\.\w|/|#|::")
-_SEEK = re.compile(r"\b(already|find|search|somewhere|anything|where is|where are)\b", re.I)
+_SEEK = re.compile(r"\b(already|find|search|somewhere|anything(?!\s+(?:use|call|need|import|depend))|where is|where are)\b", re.I)
 
 
 def count(number: int, one: str, more: str = "") -> str:
@@ -207,8 +213,8 @@ def answer(graph: Graph, question: str) -> Answer:
     if _DEAD.search(question):
         return _dead(graph, question)
     way = _both(question)
-    out = None if way else next((m for m in (w.search(question) for w in _OUT) if m), None)
-    user = find(graph, _bare(out[1])) if out and out[1].lower() not in _ANYONE else None
+    out = None if way else next((m for m in (w.search(_HERE.sub("", question)) for w in _OUT) if m), None)
+    user = _subject(graph, out[1]) if out else None
     if user:
         return _needs(graph, question, user)
     if _TOP.search(question):
@@ -216,7 +222,7 @@ def answer(graph: Graph, question: str) -> Answer:
     found = _way(graph, question, *way) if way else None
     if found:
         return found
-    target = find(graph, question)
+    target = find(graph, question) or _object(graph, question)
     if (_SEEK.search(question) and not _USES.search(question)) or not target:
         return _seek(graph, question)
     return follow(graph, question, target, direct=bool(_USES.search(question)) and not _FAR.search(question))
@@ -228,11 +234,51 @@ def _both(question: str) -> tuple[str, str] | None:
     return (_bare(way[1]), _bare(way[2])) if way else None
 
 
+def _subject(graph: Graph, text: str) -> Target | None:
+    """Who does the calling in `the React component MapView` or `the method Canopy.ask in service.py`."""
+    if re.match(r"an?\s+[a-z]+$", text.strip()):  # "what does a worker call when ..." means any worker, not the function worker
+        return None
+    text = _bare(text)
+    if text.lower() in _ANYONE or _TURNED.search(text):
+        return None
+    if "/" in text or " " not in text:
+        return find(graph, text)
+    placed = _placed(graph, text)
+    if placed:
+        return placed
+    for word in reversed(re.findall(r"[\w$][\w$.:#-]*", text)):  # the name comes last: the Python function describe
+        if word.lower() not in _STOP | _ANYONE and not _SORT.match(word):
+            found = graph.resolve(word) or graph.near_name(word)
+            if found:
+                return found
+    return find(graph, text)
+
+
+def _object(graph: Graph, question: str) -> Target | None:
+    """`who calls code?`, where the name is an ordinary word that `find` passes over."""
+    last = re.search(r"\b(?:calls?|uses?|used|change|edit|touch)\s+`?([\w$.:#-]+?)`?[?.!]*$", question, re.I)
+    return graph.resolve(last[1]) if last and last[1].lower() not in _ANYONE else None
+
+
+def _placed(graph: Graph, text: str) -> Target | None:
+    """`ask in cli.py` is `cli.ask`."""
+    m = re.search(r"([\w$.:#]+)`?\s+(?:in|from|inside)\s+(?:the\s+)?`?([\w$./-]*\w)", text)
+    if not m:
+        return None
+    file = re.sub(r"[.][a-z]{1,5}$", "", m[2])
+    found = graph.resolve(f"{file}.{m[1]}")
+    plain = m[1].lower() in _STOP  # `find in ask.py` can be a name, but only when that file really has it
+    return None if plain and (file == m[2] or (found and found.asked)) else found
+
+
 def find(graph: Graph, text: str) -> Target | None:
     """The one thing a sentence is about."""
     exact = None if re.search(r"\s", re.sub(r"^[A-Z]+ /", "/", text.strip())) else graph.resolve(text) or graph.near_name(text)
     if exact:
         return exact
+    placed = _placed(graph, text)
+    if placed:
+        return placed
     route = re.search(r"(?:\b(GET|POST|PUT|PATCH|DELETE)\s+)?(/[\w\-/{}.:]*\w[\w\-/{}]*)", text, re.I)
     if route:
         address = f"{route[1] or ''} {route[2]}".strip()

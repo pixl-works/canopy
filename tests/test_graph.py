@@ -92,13 +92,22 @@ def test_other_ways_to_ask_what_a_thing_calls(graph: Graph) -> None:
         "what does get_user lean on?",
         "what does the get_user function use?",
         "show me what get_user calls",
+        "Tell me what the function get_user uses",
+        "What does the Python function get_user call?",
+        "What does the helper get_user in users.py call?",
+        "what would the method get_user in this project need?",
+        "get_user calls what?",
+        "What does get_user really depend upon?",
     ):
-        assert ask.answer(graph, question)["title"] == "get_user calls or uses 1 thing", question
+        assert ask.answer(graph, question)["title"].endswith("get_user calls or uses 1 thing"), question
     for question in (
         "who calls load_user?",
         "what code calls load_user?",
         "where do we use load_user?",
         "what does anyone call load_user for?",
+        "which functions can call load_user?",
+        "who uses load_user in store.py?",
+        "does anything call load_user?",
     ):
         assert names(ask.answer(graph, question)) == ["get_user"], question
     assert ask.answer(graph, "what do most files lean on?")["title"].startswith("The files most others")

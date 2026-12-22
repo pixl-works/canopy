@@ -1,6 +1,6 @@
 # Canopy design
 
-Version 0.2.2 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The README covers how to use it.
+Version 0.2.3 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The README covers how to use it.
 
 ## What it is
 A free, self-hosted map of code across many repos, with three jobs of equal weight:

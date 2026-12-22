@@ -15,7 +15,7 @@ Everything runs locally. There is no account, no database and no model, and noth
 You need git, [uv](https://docs.astral.sh/uv/) (or pipx) and Node.js 22 or newer. The code parser runs on Node.js. Canopy fetches it once (about 300 MB).
 
 ```sh
-uv tool install ./canopy_codegraph-0.2.2-py3-none-any.whl
+uv tool install ./canopy_codegraph-0.2.3-py3-none-any.whl
 canopy doctor                  # checks the machine and fetches the parser
 canopy add ~/code/shop-api ~/code/shop-web
 canopy serve                   # opens http://localhost:7117
