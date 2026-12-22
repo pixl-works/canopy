@@ -60,7 +60,7 @@ Admins of the whole Canopy may do everything everywhere and create projects.
 
 A token belongs to one project. It is saved encrypted, and nobody can read it back, admins included. Use a token of the Bitbucket project that may only read, not one of a person: everybody with a role sees what the token can see.
 
-Addresses that start with `ssh://` or `git@` need a key inside the container, so https is the easier way here.
+Use https addresses here. SSH would need a key inside the container, and we have not tried that.
 
 ## Coding agents
 

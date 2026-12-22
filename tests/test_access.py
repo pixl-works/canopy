@@ -3,7 +3,10 @@
 import base64
 import hashlib
 import json
+import os
 import re
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -25,6 +28,7 @@ from canopy.access import Box, People, Setup
 from canopy.hosts import Host
 from canopy.server import create_app
 from canopy.service import Canopy
+from canopy.store import Store
 
 URL = "https://canopy.example.com"
 GIT = "https://bitbucket.example.com"
@@ -400,3 +404,64 @@ def test_a_bad_request_never_repeats_what_was_sent(shared: FastAPI, provider: Pr
         assert answer.status_code == 422
         assert "token:" in answer.json()["error"]
         assert "very-secret" not in answer.text
+
+
+def test_a_setup_is_forgiving_with_hosts_and_strict_with_hours() -> None:
+    given = {
+        "CANOPY_URL": URL,
+        "CANOPY_LOGIN_ISSUER": "https://login.example.com",
+        "CANOPY_LOGIN_CLIENT_ID": "canopy",
+        "CANOPY_LOGIN_CLIENT_SECRET": "s",
+        "CANOPY_SECRET": "x" * 32,
+        "CANOPY_GIT_HOSTS": "bitbucket.example.com, HTTPS://Git.Example.com/, git@ssh.example.com",
+    }
+    wanted = ("https://bitbucket.example.com", "https://git.example.com", "git@ssh.example.com")
+    assert access.setup(given).git_hosts == wanted
+    for hours in ("abc", "0", "-5"):
+        with pytest.raises(ValueError, match="CANOPY_SESSION_HOURS"):
+            access.setup({**given, "CANOPY_SESSION_HOURS": hours})
+
+
+def test_nobody_inherits_a_role_from_an_older_project(
+    shared: FastAPI, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, ann = enter(shared, provider, "root"), enter(shared, provider, "ann")
+    root.post("/api/projects", json={"name": "Old"}).raise_for_status()
+    root.delete("/api/projects/old").raise_for_status()
+    with monkeypatch.context() as late:  # the role arrives in the same moment as the project goes away
+        late.setattr(Store, "place", lambda self, _project: self.folder)
+        root.post("/api/projects/old/people", json={"person": "ann", "role": "admin"}).raise_for_status()
+    root.post("/api/projects", json={"name": "Old"}).raise_for_status()
+    assert root.get("/api/projects/old").status_code == 200
+    assert ann.get("/api/projects/old").status_code == 404
+
+
+def test_people_who_only_look_see_no_words_of_git(shared: FastAPI, provider: Provider, canopy: Canopy) -> None:
+    source = canopy.store.sources("shop")[0]
+    source.state, source.note = "failed", "fatal: /data/work/read-x is broken"
+    canopy.store.save_source("shop", source)
+    root, ann = enter(shared, provider, "root"), enter(shared, provider, "ann")
+    root.post("/api/projects/shop/people", json={"person": "ann", "role": "look"})
+    assert "/data/work" not in ann.get("/api/projects/shop").text
+    assert "/data/work" in root.get("/api/projects/shop").text
+
+
+def test_the_page_about_the_routes_is_closed(shared: FastAPI) -> None:
+    client = TestClient(shared, base_url=URL)
+    for page in ("/docs", "/redoc", "/openapi.json"):
+        assert "/api/projects" not in client.get(page).text
+        assert "swagger" not in client.get(page).text.lower()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has this door")
+def test_other_programs_cannot_read_the_secrets_of_the_server() -> None:
+    code = "import time; from canopy import access; access.close_memory(); print('up', flush=True); time.sleep(20)"
+    server = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, env={**os.environ, "CANOPY_SECRET": "hidden"})
+    try:
+        assert server.stdout
+        server.stdout.readline()
+        with pytest.raises(PermissionError):
+            Path(f"/proc/{server.pid}/environ").read_bytes()
+    finally:
+        server.kill()
+        server.wait()

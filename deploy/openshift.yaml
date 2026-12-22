@@ -1,5 +1,6 @@
 # Canopy for a team on OpenShift. Change the lines marked CHANGE, then: oc apply -f openshift.yaml
-# On plain Kubernetes, leave out the Route, use your own Ingress, and add `fsGroup: 0` to the pod's securityContext.
+# On plain Kubernetes, leave out the Route and use your own Ingress, add `fsGroup: 0` to the securityContext of the pod,
+# and put a `ca-bundle.crt` into canopy-ca yourself, or leave out everything that names it.
 # What every setting means: docs/shared.md
 apiVersion: v1
 kind: ConfigMap
@@ -122,6 +123,9 @@ spec:
         - name: ca
           configMap:
             name: canopy-ca
+            items: # named, so that the pod waits until OpenShift has filled it
+              - key: ca-bundle.crt
+                path: ca-bundle.crt
 ---
 apiVersion: v1
 kind: Service
@@ -138,6 +142,8 @@ apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
   name: canopy
+  annotations:
+    haproxy.router.openshift.io/timeout: 5m # a model may think longer than the usual 30 seconds
 spec:
   host: canopy.apps.example.com # CHANGE
   to:

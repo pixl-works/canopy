@@ -7,11 +7,13 @@ Without a role a project does not exist for that person. On your own machine non
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass, field, replace
@@ -20,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from canopy import model as models
+from canopy.hosts import plain
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -85,6 +88,9 @@ def setup(env: Mapping[str, str] = os.environ) -> Setup:
         found = models.from_env(env)
     except ValueError as err:
         wrong.append(f"CANOPY_MODEL_URL and CANOPY_MODEL_NAME: {err}")
+    hours = env.get("CANOPY_SESSION_HOURS", "").strip() or "10"
+    if not hours.isascii() or not hours.isdigit() or not 1 <= int(hours) <= 720:
+        wrong.append("CANOPY_SESSION_HOURS has to be a whole number from 1 to 720.")
     if wrong:
         raise ValueError("A shared Canopy needs its settings from the environment.\n" + "\n".join(wrong))
     return Setup(
@@ -95,14 +101,20 @@ def setup(env: Mapping[str, str] = os.environ) -> Setup:
         secret=got["CANOPY_SECRET"],
         admins=frozenset(_list(env.get("CANOPY_ADMINS", ""))),
         git_hosts=tuple(_host(a) for a in _list(env.get("CANOPY_GIT_HOSTS", ""))),
-        hours=int(env.get("CANOPY_SESSION_HOURS") or 10),
+        hours=int(hours),
         model=found,
     )
 
 
 def _host(text: str) -> str:
     """People write bitbucket.example.com and mean https. git@bitbucket.example.com stays what it is."""
-    return (text if "://" in text or "@" in text else f"https://{text}").rstrip("/")
+    return plain(text if "://" in text or "@" in text else f"https://{text}").rstrip("/")
+
+
+def close_memory() -> None:
+    """Programs of the same user can read the environment of this process, and with it every secret. On Linux, stop that."""
+    if sys.platform == "linux":
+        ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE
 
 
 def _list(text: str) -> list[str]:

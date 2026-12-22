@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from canopy.bundle import File, Symbol, is_test
+from canopy.store import without_secrets
 
 if TYPE_CHECKING:
     from canopy.bundle import Bundle
@@ -76,7 +77,7 @@ def index(command: str, checkout: Path, home: Path, timeout: int = 1800) -> Path
     own = home / "codegraph" / "home"
     own.mkdir(parents=True, exist_ok=True)
     env = {
-        **os.environ,
+        **without_secrets(strict=True),
         "HOME": str(own),
         "USERPROFILE": str(own),
         "DO_NOT_TRACK": "1",

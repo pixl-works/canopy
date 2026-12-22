@@ -31,7 +31,7 @@ _WRITING = threading.RLock()  # two people saving a login at once must not lose 
 _FORBIDDEN = 403
 _BITBUCKET = re.compile(
     r"^(?P<base>https?://[^/?#]+(?:/[^/?#]+)*?)/(?P<kind>projects|users)/(?P<owner>[^/?#]+)"
-    r"(?:/repos/(?P<repo>[^/?#]+)(?:[/?#].*)?|/?(?:\?.*)?)$"
+    r"(?:/repos/(?P<repo>[^/?#]+)(?:[/?#].*)?|(?:/repos)?/?(?:\?.*)?)$"
 )
 _GITHUB = re.compile(r"^(https://github\.com/[^/?#]+/[^/?#]+)/(?:tree|blob|pull|pulls|issues|commits?|actions|releases)\b.*$")
 
@@ -68,14 +68,12 @@ class Host:
     def env(self) -> dict[str, str]:
         """Settings for one git call. Needs git 2.31 or newer. Keeps settings that already come in this way."""
         settings = [
+            ("credential.helper", ""),  # only the login given here counts, not one this machine happens to have
             ("http.followRedirects", "false"),  # a redirect must not carry the token somewhere else
             (f"http.{self.address}/.followRedirects", "false"),  # also if the own git config allows it for this host
         ]
         if self.token:
-            settings += [
-                (f"http.{self.address}/.extraHeader", f"Authorization: {self.header()}"),
-                ("credential.helper", ""),
-            ]
+            settings.append((f"http.{self.address}/.extraHeader", f"Authorization: {self.header()}"))
         if self.ca:
             settings.append((f"http.{self.address}/.sslCAInfo", self.ca))
         start = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
@@ -85,17 +83,26 @@ class Host:
         return out
 
 
+def plain(address: str) -> str:
+    """Host names ignore case, and :443 says nothing new. Without this, two spellings of one host would differ."""
+    parts = urlsplit(address) if "://" in address else None
+    if not parts or not parts.hostname:
+        return address
+    name = parts.netloc.lower().removesuffix(":443" if parts.scheme.lower() == "https" else ":80")
+    return address.replace(address[: address.index("://") + 3 + len(parts.netloc)], f"{parts.scheme.lower()}://{name}", 1)
+
+
 def clean_host(address: str) -> str:
     """The part of an address that a login belongs to. Accepts a bare name, or any page of a Bitbucket."""
     text = address.strip().strip("\"'")
-    text = text if "://" in text else f"https://{text}"
+    text = plain(text if "://" in text else f"https://{text}")
     parts = urlsplit(text)
     if parts.scheme not in ("https", "http") or not parts.hostname or "@" in parts.netloc or re.search(r"\s", text):
         raise ValueError("Write the host like https://bitbucket.example.com, without a name or token in it.")
     found = _BITBUCKET.match(text)
     if found:
         return found["base"]
-    path = re.split(r"/(?:scm|rest|dashboard|login|plugins)(?:/|$)", parts.path)[0].rstrip("/")
+    path = re.split(r"/(?:scm|rest|dashboard|login|plugins|projects|users)(?:/|$)", parts.path)[0].rstrip("/")
     return f"{parts.scheme}://{parts.netloc}{path}"
 
 
@@ -141,6 +148,7 @@ class Hosts:
 
 def clone_address(address: str) -> str:
     """Turn a page of Bitbucket or GitHub into the address git needs. Anything else stays as it is."""
+    address = plain(address)
     found = None if address.endswith(".git") else _BITBUCKET.match(address)
     if found and found["repo"]:
         return _scm(found["base"], _owner(found), found["repo"])
@@ -235,7 +243,9 @@ def repos_of(host: Host, owner: str) -> list[str]:
         out += [_scm(host.address, owner, str(row["slug"])) for row in page.get("values", []) if not row.get("archived")]
         following = page.get("nextPageStart")
         start = following if not page.get("isLastPage", True) and isinstance(following, int) and following > start else None
-    return out[:LIMIT]
+    if len(out) > LIMIT or start is not None:
+        raise HostError(f"It has more than {LIMIT} repos. Add the ones you need one by one.")
+    return out
 
 
 def explain(said: str, address: str, host: Host | None) -> str:

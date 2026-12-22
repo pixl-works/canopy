@@ -75,6 +75,7 @@ def serve(
         if missing := [name for name in ("authlib", "httpx", "itsdangerous", "cryptography") if not find_spec(name)]:
             raise ValueError(f"A shared Canopy needs more libraries ({', '.join(missing)}). Install canopy-codegraph[shared].")
         settings = access.setup()
+        access.close_memory()
         out.print(f"Canopy {__version__} answers at {escape(settings.url)}, on port {port}.")
         if not settings.admins:
             out.print("Nobody is an admin yet. Sign in once, then put the id you see there into CANOPY_ADMINS.")

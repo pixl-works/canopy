@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import threading
 from collections import Counter
@@ -130,10 +131,8 @@ class Canopy:
             source.state, source.note, source.read_at = "ready", " ".join(bundle.notes), bundle.read_at
         except Exception as err:  # noqa: BLE001 - runs in the background, so nothing else would show it
             source.state, source.note = "failed", str(err) or type(err).__name__
-        try:
+        with contextlib.suppress(KeyError):  # removed while it was being read
             self.store.save_source(project, source)
-        except KeyError:
-            pass  # removed while it was being read
         return source
 
     # ---- the model ----

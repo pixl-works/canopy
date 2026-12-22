@@ -271,8 +271,17 @@ def _placed(graph: Graph, text: str) -> Target | None:
     return None if plain and (file == m[2] or (found and found.asked)) else found
 
 
+def _spaced(graph: Graph, text: str) -> Target | None:
+    """`my repo:src/my file.py:5`, a place as Canopy itself writes it. Everything else here splits at spaces."""
+    whole = max((place for place in graph.spaced if place in text), key=len, default="")
+    line = re.match(r":\d+", text.partition(whole)[2]) if whole else None
+    return graph.resolve(whole + (line[0] if line else "")) if whole else None
+
+
 def find(graph: Graph, text: str) -> Target | None:
     """The one thing a sentence is about."""
+    if graph.spaced and (written := _spaced(graph, text)):
+        return written
     exact = None if re.search(r"\s", re.sub(r"^[A-Z]+ /", "/", text.strip())) else graph.resolve(text) or graph.near_name(text)
     if exact:
         return exact

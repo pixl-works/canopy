@@ -1,8 +1,11 @@
 """The connected model: what it gets, what it may look up, and which of its sentences survive."""
 
+import contextlib
 import json
 import stat
+import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,6 +16,7 @@ import pytest
 from canopy import access, model
 from canopy.model import Model, ModelError
 from canopy.service import Canopy
+from canopy.store import Store
 
 
 class StandIn:
@@ -239,6 +243,9 @@ def test_only_a_model_that_answers_is_saved(canopy: Canopy, standin: StandIn) ->
         canopy.set_model(standin.address, "test-model", "very-secret")
     assert canopy.model()["name"] == ""
     standin.replies = [say("ready")]
+    with pytest.raises(ModelError, match="did not use the tool"):
+        canopy.set_model(standin.address, "test-model", "very-secret")
+    standin.replies = [call("search", word="ready")]
     assert canopy.set_model(standin.address, "test-model", "very-secret") == {
         "name": "test-model",
         "address": standin.address,
@@ -327,3 +334,69 @@ def test_what_the_check_lets_through_and_what_not() -> None:
     ]
     assert [s for s in good if model.check(s, 2, shown) != ([s], 0)] == []
     assert [s for s in made_up if model.check(s, 2, shown) != ([], 1)] == []
+
+
+def test_hearing_its_own_words_does_not_make_them_known(canopy: Canopy, standin: StandIn) -> None:
+    work = [{"name": "charge_card", "changes": ["src/billing.py", "OrderService.pay"]}, {"name": "b", "changes": ["load_user"]}]
+    standin.replies = [
+        call("compare", work=work),
+        say("Check src/billing.py first. OrderService.pay is next. Then charge_card. And load_user is real."),
+    ]
+    told = connected(canopy, standin).explain("shop", "Which first?")
+    assert told["lines"] == ["And load_user is real."]
+    assert told["left_out"] == 3
+
+
+@pytest.mark.parametrize("calls", [["x"], "abc", 5, {"a": 1}, [{"function": {"name": "search", "arguments": "{}"}}]])
+def test_broken_calls_do_not_break_canopy(canopy: Canopy, standin: StandIn, calls: object) -> None:
+    standin.replies = [{"role": "assistant", "content": "Fine.", "tool_calls": calls}, say("Fine.")]
+    assert connected(canopy, standin).explain("shop", "Hello?")["lines"] == ["Fine."]
+
+
+@pytest.mark.parametrize("piece", ["a/", "a-", "a.", "`a", "[1"])
+def test_a_huge_answer_is_checked_quickly(piece: str) -> None:
+    start = time.monotonic()
+    model.check(piece * 200_000, 3, model.Shown())
+    model.check(f"{piece * 140} " * 2_000, 3, model.Shown())
+    assert time.monotonic() - start < 2
+
+
+def test_a_dripping_service_runs_out_of_time(canopy: Canopy, standin: StandIn, monkeypatch: pytest.MonkeyPatch) -> None:
+    def drip(handler: Any) -> None:  # noqa: ANN401
+        handler.send_response(200)
+        handler.end_headers()
+        with contextlib.suppress(OSError):
+            for _ in range(100):
+                handler.wfile.write(b" ")
+                handler.wfile.flush()
+                time.sleep(0.1)
+
+    monkeypatch.setattr(standin.server.RequestHandlerClass, "do_POST", drip)
+    monkeypatch.setattr(model, "WAIT", 1)
+    start = time.monotonic()
+    with pytest.raises(ModelError, match="too long"):
+        connected(canopy, standin).explain("shop", "Hello?")
+    assert time.monotonic() - start < 4
+
+
+def test_a_cut_error_does_not_keep_half_a_key(canopy: Canopy, standin: StandIn) -> None:
+    for length in range(840, 900, 5):
+        standin.replies = [(400, "x" * length + "very-secret")]
+        with pytest.raises(ModelError) as problem:
+            connected(canopy, standin).explain("shop", "Hello?")
+        assert "very" not in str(problem.value)
+
+
+def test_a_place_with_spaces_can_be_asked_about(tmp_path: Path) -> None:
+    folder = tmp_path / "my repo"
+    (folder / "src").mkdir(parents=True)
+    (folder / "src/my file.py").write_text("def load():\n    return 1\n\n\ndef show():\n    return load()\n")
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "x"]):
+        subprocess.run(["git", *args], cwd=folder, check=True)
+    canopy = Canopy(Store(tmp_path / "home"))
+    project = canopy.store.add_project("Spaces")
+    source = canopy.add(project, str(folder))[0]
+    assert canopy.read(project, source.key).state == "ready"
+    answer = canopy.ask(project, "who uses my repo:src/my file.py:1?")
+    assert [r["name"] for r in answer["roots"]] == ["load"]
+    assert [h["name"] for h in answer["hits"]] == ["show"]

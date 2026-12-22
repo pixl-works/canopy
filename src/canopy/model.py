@@ -12,6 +12,7 @@ import os
 import re
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -25,6 +26,7 @@ from canopy.store import write_private
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from http.client import HTTPResponse
     from pathlib import Path
 
     from canopy.service import Canopy
@@ -35,6 +37,10 @@ LOOKUPS = 16
 ROWS = 40  # places in one lookup
 LAST = "No more lookups. Answer the question now, from what you have seen."
 WAIT = 120  # seconds for one reply
+TOTAL = 280  # seconds for one question. A route in front of a shared Canopy waits five minutes.
+LONGEST = 8000  # letters of an answer that are read. The model is asked for six sentences.
+_WORD = 300  # letters without a space. Longer ones are no name, and slow to check.
+_HERE = ("localhost", "127.0.0.1", "::1")
 _AT_ONCE = threading.BoundedSemaphore(8)  # questions, over all people
 
 PROMPT = """\
@@ -121,7 +127,7 @@ def clean(address: str, name: str, trusted: bool = False) -> tuple[str, str]:
         raise ValueError(
             "The address of a model looks like https://api.openai.com/v1, without a name, key or question mark in it."
         )
-    if parts.scheme == "http" and not trusted and host not in ("localhost", "127.0.0.1", "::1"):
+    if parts.scheme == "http" and not trusted and host not in _HERE:
         raise ValueError("Use https:// here. Otherwise the key and your questions cross the network in the clear.")
     if host == "api.openai.com" and not parts.path:
         text += "/v1"
@@ -154,14 +160,30 @@ def save(folder: Path, model: Model | None) -> None:
 
 
 def attempt(model: Model) -> None:
-    """One tiny question, with the tools attached, because not every model can use them."""
-    _send(model, [{"role": "user", "content": "Reply with the word: ready"}], "auto")
+    """One tiny question that needs a tool, because not every model can use them."""
+    message = _send(model, [{"role": "user", "content": "Use the tool `search` to look for the word: ready"}], "auto")
+    if not _calls_of(message):
+        raise ModelError(
+            f"{model.name} answered, but did not use the tool it was asked to use. Canopy needs a model that can call tools."
+        )
 
 
 # ---- talking to it ----
 
 
-def _send(model: Model, messages: list[dict[str, Any]], choice: str) -> dict[str, Any]:
+def _read(answer: HTTPResponse, until: float) -> bytes:
+    """A service that sends one letter at a time never runs into the timeout of a single read."""
+    out = b""
+    while piece := answer.read1(65_536):
+        out += piece
+        if time.monotonic() > until:
+            raise TimeoutError("It took too long to answer.")
+        if len(out) > 5_000_000:
+            raise ValueError("far too long")
+    return out
+
+
+def _send(model: Model, messages: list[dict[str, Any]], choice: str, wait: float = WAIT) -> dict[str, Any]:
     body = {"model": model.name, "messages": messages, "tools": TOOLS, "tool_choice": choice}
     request = urllib.request.Request(  # noqa: S310 - http(s) only, see clean
         f"{model.address}/chat/completions",
@@ -176,12 +198,14 @@ def _send(model: Model, messages: list[dict[str, Any]], choice: str) -> dict[str
 
     try:
         trust = ssl.create_default_context(cafile=model.ca or None)
-        opener = urllib.request.build_opener(Stay(), urllib.request.HTTPSHandler(context=trust))
-        with opener.open(request, timeout=WAIT) as answer:
-            message = json.loads(answer.read(5_000_000))["choices"][0]["message"]
+        near = urlsplit(model.address).hostname in _HERE  # a proxy has no business with a model on this machine
+        ways = [Stay(), urllib.request.HTTPSHandler(context=trust), *([urllib.request.ProxyHandler({})] if near else [])]
+        until = time.monotonic() + wait
+        with urllib.request.build_opener(*ways).open(request, timeout=wait) as answer:
+            message = json.loads(_read(answer, until))["choices"][0]["message"]
     except urllib.error.HTTPError as err:
         said = " ".join(err.read(2000).decode("utf-8", "replace").split())
-        raise ModelError(hide(f"{model.name} answered {err.code} {err.reason}. {said}"[:900])) from err
+        raise ModelError(hide(f"{model.name} answered {err.code} {err.reason}. {said}")[:900]) from err
     except (urllib.error.URLError, TimeoutError, OSError) as err:
         raise ModelError(hide(f"{model.address} could not be reached: {getattr(err, 'reason', None) or err}")) from err
     except (ValueError, LookupError, TypeError) as err:
@@ -195,8 +219,15 @@ def _words_of(message: dict[str, Any]) -> str:
     """Some services send the text in parts, next to parts with their thoughts."""
     content = message.get("content")
     if isinstance(content, list):
-        return "\n".join(str(p.get("text", "")) for p in content if isinstance(p, dict) and p.get("type") == "text")
+        return "\n".join(str(p.get("text") or "") for p in content if isinstance(p, dict) and p.get("type") == "text")
     return content if isinstance(content, str) else ""
+
+
+def _calls_of(message: dict[str, Any]) -> list[dict[str, Any]]:
+    """What it wants to look up. Some services leave out the id, and anything else that is not a call is ignored."""
+    calls = message.get("tool_calls")
+    known = [c for c in calls if isinstance(c, dict)] if isinstance(calls, list) else []
+    return [{**c, "id": c.get("id") or f"call_{n}"} for n, c in enumerate(known)]
 
 
 # ---- what it may look up ----
@@ -224,6 +255,13 @@ class Shown:
 
     def has_line(self, number: str) -> bool:
         return bool(re.search(rf":{number}(?!\d)", self._text))
+
+
+def _without(text: str, own: list[str]) -> str:
+    """Take out what the model said itself. Hearing it back does not make it known."""
+    for words in sorted(own, key=len, reverse=True):
+        text = text.replace(words, " ")
+    return text
 
 
 class Lookups:
@@ -316,7 +354,13 @@ class Lookups:
         if name == "compare":
             work = {str(w["name"]): [self._exact(str(x)) for x in w["changes"]] for w in given.get("work", [])}
             self.done.append(f"Compare: {', '.join(work)}")
-            return self._show(agents.side_by_side(self.canopy, self.project, work))
+            text = agents.side_by_side(self.canopy, self.project, work)
+            graph = self.canopy.graph(self.project)
+            said = [*work, *(change for changes in work.values() for change in changes)]
+            real = [x for x in said if x in self.shown or ((thing := graph.resolve(x)) and not thing.asked)]
+            self.shown.add(_without(text, [x for x in said if x not in real]))
+            self.shown.add(" \n ".join(real))
+            return text
         if name == "open_changes":
             self.done.append("Open changes")
             return self._show(agents.open_changes(self.canopy, self.project))
@@ -325,7 +369,7 @@ class Lookups:
     def _told(self, answer: Answer) -> str:
         lines = [answer["title"], answer["text"]]
         if answer["kind"] != "none":  # otherwise it only repeats what the model made up
-            self._show(" ".join(lines))
+            self._show(re.sub(r"The map has no .+?, so this is ", "", " ".join(lines)))
         lines += [f"Itself: {self._place(self._about(r))}" for r in answer["roots"][:5]]
         for hit in sorted(answer["hits"], key=lambda h: h["steps"])[:ROWS]:
             route = f", through {self._show(hit['route'])}" if hit["route"] else ""
@@ -394,7 +438,10 @@ def _split(match: re.Match[str]) -> str:
 def check(text: str, places: int, shown: Shown) -> tuple[list[str], int]:
     """Keep the sentences whose names and numbers all come from the lookups. Returns them by line, and how many went."""
     kept, gone = [], 0
-    for raw in text.splitlines():
+    for raw in text[:LONGEST].splitlines():
+        if any(len(word) > _WORD for word in raw.split()):
+            gone += 1
+            continue
         line = re.sub(r"^\s*(#+|[-*]|\d+[.)])\s+", "", raw).replace("**", "").strip()
         line = re.sub(r"\[\d+(?:\s*[-\u2013,;]\s*\d+)+\]", _split, line)
         fine = []
@@ -456,19 +503,21 @@ def _talk(canopy: Canopy, project: str, model: Model, question: str, lookups: Lo
         {"role": "system", "content": PROMPT},
         {"role": "user", "content": f"Repos on this map: {', '.join(repos[:60])}\n\nQuestion: {question}"},
     ]
+    end = time.monotonic() + TOTAL
     for turn in range(ROUNDS + 1):
-        enough = turn == ROUNDS or len(lookups.done) >= LOOKUPS
+        left = end - time.monotonic()
+        enough = turn == ROUNDS or len(lookups.done) >= LOOKUPS or left < TOTAL / 2
         if enough:
             messages.append({"role": "user", "content": LAST})
-        message = _send(model, messages, "none" if enough else "auto")
-        calls = message.get("tool_calls") or []
+        message = _send(model, messages, "none" if enough else "auto", min(WAIT, max(left, 1)))
+        calls = _calls_of(message)
         if enough or not calls:
             text = _words_of(message)
             if not text.strip():
                 raise ModelError(f"{model.name} looked things up but gave no answer. Try a narrower question.")
             return text
-        messages.append({"role": "assistant", "content": _words_of(message), "tool_calls": calls})
-        messages += [{"role": "tool", "tool_call_id": call.get("id", ""), "content": _run(lookups, call)} for call in calls]
+        messages.append({"role": "assistant", "content": _words_of(message) or None, "tool_calls": calls})
+        messages += [{"role": "tool", "tool_call_id": call["id"], "content": _run(lookups, call)} for call in calls]
     raise AssertionError  # the last round always returns
 
 

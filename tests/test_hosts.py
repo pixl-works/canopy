@@ -19,7 +19,7 @@ import pytest
 from canopy import git, hosts
 from canopy.hosts import Host, Hosts
 from canopy.service import Canopy
-from canopy.store import Store
+from canopy.store import Store, without_secrets
 
 TOKEN = "a-token-for-tests"  # noqa: S105 - only opens the stand-in below
 REPOS = ["api", "web", "tools"]
@@ -285,3 +285,35 @@ def test_a_token_for_one_repo_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     refuse(401)
     with pytest.raises(hosts.HostError):
         hosts.try_login(Host(B, "t", "bitbucket"))
+
+
+@pytest.mark.parametrize(
+    "address", ["https://BitBucket.Example.com:443/scm/a/b.git", "HTTPS://bitbucket.example.com/scm/a/b.git"]
+)
+def test_the_spelling_of_a_host_does_not_matter(address: str) -> None:
+    assert hosts.clone_address(address) == "https://bitbucket.example.com/scm/a/b.git"
+    assert hosts.clean_host(address) == "https://bitbucket.example.com"
+
+
+def test_the_list_of_repos_is_the_page_of_a_project_too() -> None:
+    assert hosts.project_of("https://bitbucket.example.com/projects/ABC/repos") == ("https://bitbucket.example.com", "ABC")
+    assert hosts.clean_host("https://bitbucket.example.com/projects/ABC/settings") == "https://bitbucket.example.com"
+
+
+def test_a_huge_project_is_not_cut_off_silently(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = {"values": [{"slug": f"r{n}"} for n in range(100)], "isLastPage": False}
+    monkeypatch.setattr(hosts, "_get", lambda _host, path: {**page, "nextPageStart": int(path.rpartition("=")[2]) + 100})
+    with pytest.raises(hosts.HostError, match="more than 300"):
+        hosts.repos_of(hosts.Host("https://bitbucket.example.com", "x", "bitbucket"), "ABC")
+
+
+def test_git_and_the_parser_get_no_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("CANOPY_SECRET", "CANOPY_LOGIN_CLIENT_SECRET", "CANOPY_MODEL_KEY", "GITHUB_TOKEN", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "do-not-pass-on")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.com:8080")
+    for_git, for_parser = without_secrets(), without_secrets(strict=True)
+    assert not [name for name in for_git if name.startswith("CANOPY_")]
+    assert "do-not-pass-on" not in for_parser.values()
+    assert for_git["GITHUB_TOKEN"]  # an own credential helper may need it
+    assert for_parser["HTTPS_PROXY"]
+    assert "CANOPY_" not in git.git("-c", "alias.show-env=!env", "show-env")

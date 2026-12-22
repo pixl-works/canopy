@@ -68,7 +68,7 @@ On the page it is under Settings. A question Canopy does not understand then goe
 | Databricks | `https://WORKSPACE/serving-endpoints` | the serving endpoint |
 | Your own server or a company gateway | its address up to `/chat/completions` | as the server calls it |
 
-It has to speak OpenAI's chat completions and be able to call tools. Canopy tries that once before it saves anything.
+It has to speak OpenAI's chat completions, take the key as `Authorization: Bearer`, and be able to call tools. `canopy model` and the page try that once before they save anything.
 
 - **What the model gets:** your question, and the names, paths, links and titles of open changes it looks up. Never source code.
 - **What it can do:** search, ask the same questions as you, open folders and compare work. All of that only reads.

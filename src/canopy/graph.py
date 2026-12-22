@@ -100,6 +100,8 @@ class Graph:
                 handler = x.handler + symbols if x.handler >= 0 else -1
                 self.routes.append(Served(repo, x.method, x.path, handler, x.file + files, x.line))
             calls += [(repo, c, c.caller + symbols if c.caller >= 0 else -1) for c in bundle.calls]
+        whole = [f"{bundles[repo].repo}:{file.path}" for repo, file in zip(self.repo_of, self.files, strict=True)]
+        self.spaced = {place: i for i, place in enumerate(whole) if " " in place}  # `my repo:src/my file.py`
         self._connect(calls)
         leaning: list[set[int]] = [set() for _ in self.files]
         for used, users in enumerate(self.users):
@@ -256,15 +258,21 @@ class Graph:
 
     def _as_file(self, text: str) -> Target | None:
         text = re.sub(r"\\+", "/", text)  # src\\canopy\\graph.py, as Windows writes it
-        match = re.match(r"^(?:([\w.-]+):)?([^\s:]*[./][^\s:]*?)(?::(\d+)(?:-(\d+))?)?$", text)
+        spaced = re.match(r"^()(.+?)(?::(\d+)(?:-(\d+))?)?$", text) if " " in text else None
+        known = self.spaced.get(spaced[2]) if spaced else None
+        match = spaced if known is not None else re.match(r"^(?:([\w.-]+):)?([^\s:]*[./][^\s:]*?)(?::(\d+)(?:-(\d+))?)?$", text)
         if not match:
             return None
         repo, path = match[1], match[2].removeprefix("./")
-        found = [
-            i
-            for i, f in enumerate(self.files)
-            if (f.path == path or f.path.endswith("/" + path)) and (not repo or self.bundles[self.repo_of[i]].repo == repo)
-        ]
+        found = (
+            [known]
+            if known is not None
+            else [
+                i
+                for i, f in enumerate(self.files)
+                if (f.path == path or f.path.endswith("/" + path)) and (not repo or self.bundles[self.repo_of[i]].repo == repo)
+            ]
+        )
         if not found:
             return None
         file = min(found, key=lambda i: (self.files[i].path != path, len(self.files[i].path)))

@@ -32,6 +32,15 @@ def home() -> Path:
     return Path(os.environ.get("CANOPY_HOME") or Path.home() / ".canopy")
 
 
+def without_secrets(strict: bool = False) -> dict[str, str]:
+    """The environment for git and the parser. They touch code of strangers, so they get none of Canopy's own settings.
+
+    `strict` also drops everything that sounds like a secret. Git may need such a variable for its own login.
+    """
+    secret = re.compile(r"^CANOPY_" + (r"|TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|PRIVATE" if strict else ""), re.IGNORECASE)
+    return {name: value for name, value in os.environ.items() if not secret.search(name)}
+
+
 def key_of(name: str) -> str:
     key = re.sub(r"[^a-z0-9._-]+", "-", name.strip().lower()).strip("-._")[:80]
     if not key:
@@ -51,6 +60,8 @@ def _write(path: Path, raw: bytes) -> None:
     try:
         with os.fdopen(handle, "wb") as file:
             file.write(raw)
+            file.flush()
+            os.fsync(handle)  # otherwise a power cut right after the swap can leave an empty file
         Path(name).replace(path)
     except BaseException:
         Path(name).unlink(missing_ok=True)

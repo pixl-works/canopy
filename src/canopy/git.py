@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from canopy import hosts
 from canopy.bundle import Change, Touched, is_test
+from canopy.store import without_secrets
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -48,7 +49,9 @@ def git(
     *args: str, cwd: Path | None = None, timeout: int = 600, ok: tuple[int, ...] = (0,), extra: Mapping[str, str] | None = None
 ) -> str:
     env = {
-        **{k: v for k, v in os.environ.items() if not k.startswith(("GIT_TRACE", "GIT_CURL_VERBOSE"))},  # these print logins
+        **{
+            k: v for k, v in without_secrets().items() if not k.startswith(("GIT_TRACE", "GIT_CURL_VERBOSE"))
+        },  # these print logins
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_LFS_SKIP_SMUDGE": "1",
         "GIT_ALLOW_PROTOCOL": "https:http:ssh:file",

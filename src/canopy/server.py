@@ -260,10 +260,9 @@ def _guard(setup: Setup | None, gate: Gate) -> Callable[[Request, Callable[[Requ
         origin = request.headers.get("origin")
         if name not in allowed and not (setup and request.url.path == "/api/health"):  # a cluster asks by number
             return JSONResponse({"error": f"This server does not answer to the name {name}. Set CANOPY_HOSTS to allow it."}, 403)
-        if (
-            request.method not in ("GET", "HEAD")
-            and origin
-            and (origin != setup.url if setup else urlsplit(origin).netloc != host)
+        if request.method not in ("GET", "HEAD") and (
+            request.headers.get("sec-fetch-site") == "cross-site"
+            or (origin and (origin != setup.url if setup else urlsplit(origin).netloc != host))
         ):
             return JSONResponse({"error": "This request came from another website."}, 403)
         if setup and request.url.path == "/mcp":
@@ -395,8 +394,9 @@ def _model(canopy: Canopy, gate: Gate) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     @router.get("/model", dependencies=[Depends(gate.who)])
-    def show() -> shapes.ModelRow:
-        return canopy.model()
+    def show(request: Request) -> shapes.ModelRow:
+        found = canopy.model()
+        return found if gate.who(request).admin else {**found, "address": ""}  # names of company servers are not for everybody
 
     @router.post("/model", dependencies=[gate.admin()])
     def connect(body: NewModel) -> shapes.ModelRow:
@@ -431,7 +431,10 @@ def _projects(canopy: Canopy, gate: Gate) -> APIRouter:
 
     @router.post("", dependencies=[gate.admin()])
     def add_project(body: Named) -> shapes.ProjectRow:
+        before = store.projects()
         key = store.add_project(body.name)
+        if gate.people and key not in before:
+            gate.people.forget_project(key)  # nobody inherits a role from an older project of that name
         return {"key": key, "name": store.projects()[key], "repos": len(store.sources(key))}
 
     @router.delete("/{project}", dependencies=[gate.project("admin")])
@@ -444,12 +447,17 @@ def _projects(canopy: Canopy, gate: Gate) -> APIRouter:
     @router.get("/{project}", dependencies=[gate.project("look")])
     def show_project(project: str, request: Request) -> shapes.Project:
         person = gate.who(request)
+        role = "admin" if person.admin else person.roles.get(project, "")
+        sources = store.sources(project)
+        if role == "look":
+            for source in sources:  # words of git and the parser are for people who can do something about them
+                source.note = "Could not be read. People who manage this project see why." if source.state == "failed" else ""
         return {
             "key": project,
             "version": canopy.version(project),
             "name": store.projects().get(project, project),
-            "sources": store.sources(project),
-            "role": "admin" if person.admin else person.roles.get(project, ""),
+            "sources": sources,
+            "role": role,
             "model": found.name if (found := canopy.model_for(project)) else "",
             "hotspots": canopy.hotspots(project),
         }
