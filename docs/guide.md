@@ -72,7 +72,7 @@ It has to speak OpenAI's chat completions and be able to call tools. Canopy trie
 
 - **What the model gets:** your question, and the names, paths, links and titles of open changes it looks up. Never source code.
 - **What it can do:** search, ask the same questions as you, open folders and compare work. All of that only reads.
-- **What Canopy checks:** the model points at places by number, and Canopy fills in what the map says there. A sentence with a name that no lookup returned is left out, and the answer says how many were.
+- **What Canopy checks:** the model points at places by number, and Canopy fills in what the map says there. A sentence with a path, route, line, address or code name that no lookup returned is left out, and the answer says how many were. A single plain word such as `Payment` cannot be told from ordinary language, so it goes through.
 - **What nobody checks:** whether a sentence is right. A model can connect real places in a wrong way, so open the places before you rely on it.
 - The key is in `~/.canopy/model.json`, which only your user may read. `canopy model --remove` deletes it.
 

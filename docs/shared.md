@@ -46,7 +46,7 @@ If a setting is missing or wrong, Canopy does not start and names all of them at
 
 ## Roles
 
-People appear in the list after their first sign-in. Until somebody gives them a role, they see no project at all.
+People appear in the list after their first sign-in. Until somebody gives them a role, they see no project at all. Every admin of a project sees the names and mail addresses of all people in that list.
 
 | Role in a project | May |
 |---|---|

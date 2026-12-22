@@ -94,10 +94,15 @@ def setup(env: Mapping[str, str] = os.environ) -> Setup:
         client_secret=got["CANOPY_LOGIN_CLIENT_SECRET"],
         secret=got["CANOPY_SECRET"],
         admins=frozenset(_list(env.get("CANOPY_ADMINS", ""))),
-        git_hosts=tuple(a.rstrip("/") for a in _list(env.get("CANOPY_GIT_HOSTS", ""))),
+        git_hosts=tuple(_host(a) for a in _list(env.get("CANOPY_GIT_HOSTS", ""))),
         hours=int(env.get("CANOPY_SESSION_HOURS") or 10),
         model=found,
     )
+
+
+def _host(text: str) -> str:
+    """People write bitbucket.example.com and mean https. git@bitbucket.example.com stays what it is."""
+    return (text if "://" in text or "@" in text else f"https://{text}").rstrip("/")
 
 
 def _list(text: str) -> list[str]:

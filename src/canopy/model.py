@@ -183,7 +183,7 @@ def _send(model: Model, messages: list[dict[str, Any]], choice: str) -> dict[str
         said = " ".join(err.read(2000).decode("utf-8", "replace").split())
         raise ModelError(hide(f"{model.name} answered {err.code} {err.reason}. {said}"[:900])) from err
     except (urllib.error.URLError, TimeoutError, OSError) as err:
-        raise ModelError(f"{model.address} could not be reached: {getattr(err, 'reason', None) or err}") from err
+        raise ModelError(hide(f"{model.address} could not be reached: {getattr(err, 'reason', None) or err}")) from err
     except (ValueError, LookupError, TypeError) as err:
         raise ModelError(f"{model.address} did not answer like a chat model. Check the address.") from err
     if not isinstance(message, dict):
@@ -221,6 +221,9 @@ class Shown:
     def __contains__(self, name: str) -> bool:
         wanted = self._same(re.sub(r"(\[\d+\]|[\s.,:;!?()\"'])+$", "", name))
         return wanted in _PLAIN or bool(wanted and re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", self._text))
+
+    def has_line(self, number: str) -> bool:
+        return bool(re.search(rf":{number}(?!\d)", self._text))
 
 
 class Lookups:
@@ -338,6 +341,7 @@ class Lookups:
 
 # ---- checking what it said ----
 
+# Written like code, but ordinary words in a sentence.
 _PLAIN = {
     "javascript",
     "typescript",
@@ -347,24 +351,44 @@ _PLAIN = {
     "openapi",
     "postgresql",
     "mysql",
+    "mongodb",
     "nodejs",
     "devops",
+    "fastapi",
+    "oauth",
+    "ios",
+    "macos",
     "node.js",
+    "next.js",
+    "vue.js",
+    "nuxt.js",
+    "express.js",
+    "asp.net",
     "e.g",
     "i.e",
+    "z.b",
+    "d.h",
+    "u.a",
 }
 _CODE = re.compile(
     r"`([^`]+)`"  # marked as code
+    r"|\b((?:[a-z]+://|www\.)[^\s)\]>]+)"  # an address on the web
     r"|(?<![\w/])((?:GET|POST|PUT|PATCH|DELETE|ANY)\s+/\S*|/[\w{][\w{}./:-]*)"  # a route
-    r"|\b([\w-]+(?:/[\w.-]+)*\.[a-z]{1,5})\b(?!\.\w)"  # a file
-    r"|\b([\w.]+)\(\)"  # a call
-    r"|\b(\w*[a-z0-9]_\w+|[a-z]+[A-Z]\w*|[A-Z][a-z0-9]+[A-Z]\w*)\b"  # snake_case, camelCase, TwoWords
+    r"|\b([\w-]+(?:/[\w.-]+)*\.[a-z]{1,5}(?::\d+)?)\b(?!\.\w|::|\()"  # a file, maybe with a line
+    r"|\b([\w.:]+)\(\)"  # a call
+    r"|\b([A-Za-z_]\w*(?:(?:\.|::)[A-Za-z_]\w*)+)\b"  # Class.method
+    r"|\b(\w*[A-Za-z0-9]_\w+|[a-z]+[A-Z]\w*|[A-Z][a-z0-9]+[A-Z]\w*)\b"  # snake_case, camelCase, TwoWords
 )
+_LINE = re.compile(r"\b(?:lines?|Zeilen?)\s+(\d+)")
 
 
 def _split(match: re.Match[str]) -> str:
-    """[2, 5] and [2-5] become [2][5]."""
-    return "".join(f"[{n}]" for n in re.findall(r"\d+", match[0]))
+    """[2, 5] becomes [2][5], and [2-5] becomes [2][3][4][5]."""
+    numbers: list[int] = []
+    for first, last in re.findall(r"(\d+)(?:\s*[-\u2013]\s*(\d+))?", match[0]):
+        start, end = int(first), int(last or first)
+        numbers += range(start, end + 1) if start <= end < start + 20 else [start, end]
+    return "".join(f"[{n}]" for n in numbers)
 
 
 def check(text: str, places: int, shown: Shown) -> tuple[list[str], int]:
@@ -377,7 +401,8 @@ def check(text: str, places: int, shown: Shown) -> tuple[list[str], int]:
         for sentence in re.split(r"(?<=[.!?])\s+(?=[^a-z])", line):
             numbers = [int(n) for n in re.findall(r"\[(\d+)\]", sentence)]
             names = ["".join(found) for found in _CODE.findall(sentence)]
-            if all(name in shown for name in names) and all(1 <= n <= places for n in numbers):
+            lines_known = all(shown.has_line(n) for n in _LINE.findall(sentence))
+            if lines_known and all(name in shown for name in names) and all(1 <= n <= places for n in numbers):
                 fine.append(sentence.replace("`", ""))
             else:
                 gone += 1

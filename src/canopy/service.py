@@ -131,7 +131,6 @@ class Canopy:
         except Exception as err:  # noqa: BLE001 - runs in the background, so nothing else would show it
             source.state, source.note = "failed", str(err) or type(err).__name__
         try:
-            self.store.source(project, key)
             self.store.save_source(project, source)
         except KeyError:
             pass  # removed while it was being read

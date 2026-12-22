@@ -165,7 +165,7 @@ def test_questions_with_numbers_stay_questions(canopy: Canopy) -> None:
 
 def test_numbers_in_a_row_are_checked_too() -> None:
     shown = model.Shown()
-    assert model.check("Three of them [1, 3]. More [2-9].", 3, shown) == (["Three of them [1][3]."], 1)
+    assert model.check("Three of them [1, 3]. More [2-9]. All [1-3].", 3, shown) == (["Three of them [1][3]. All [1][2][3]."], 1)
 
 
 def test_folders_can_be_opened(canopy: Canopy, standin: StandIn) -> None:
@@ -299,3 +299,31 @@ def test_a_shared_canopy_takes_its_model_from_the_setup_only(canopy: Canopy, sta
     for change in (lambda: shared.set_model("https://evil.example/v1", "m"), shared.drop_model):
         with pytest.raises(ValueError, match="Whoever runs this Canopy"):
             change()
+
+
+def test_what_the_check_lets_through_and_what_not() -> None:
+    shown = model.Shown()
+    shown.add("[1] load_user | api, src/users.py:5")
+    shown.add("[2] Vet.save | rest, src/main/Vet.java:40 GET /api/users/{}")
+    good = [
+        "It lives in src/users.py:5, on line 5.",
+        "Vet.save() writes it, see Vet.java.",
+        "The API is built with FastAPI, Next.js and MongoDB.",
+        "Das ist z.B. bei load_user so, d.h. nur dort.",
+        "About 1.5x more, i.e. not much.",
+        "The route GET /api/users/{id} reaches it.",
+    ]
+    made_up = [
+        "See [here](https://evil.example/login).",
+        "Es ruft http://evil.example/x auf.",
+        "Visit www.evil.example now.",
+        "It touches src/users.py:99.",
+        "Look at src/users.py, line 999.",
+        "It needs MY_SECRET_KEY.",
+        "Payment.charge does it.",
+        "Payments::charge does it.",
+        "The class com.acme.billing.Invoice does it.",
+        "It calls payments.charge() first.",
+    ]
+    assert [s for s in good if model.check(s, 2, shown) != ([s], 0)] == []
+    assert [s for s in made_up if model.check(s, 2, shown) != ([], 1)] == []

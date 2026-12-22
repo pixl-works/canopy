@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from typing import Any
 from canopy.bundle import Bundle
 
 _KEY = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
+_FILES = {"project.json", "hosts.json"}  # lie next to the repos of a project, so no repo can have these names
 
 
 @dataclass
@@ -67,6 +69,7 @@ def _json(body: dict[str, Any]) -> bytes:
 class Store:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
+        self._lock = threading.RLock()  # people and readers change the same files at the same time
 
     # ---- projects ----
 
@@ -95,8 +98,9 @@ class Store:
         return _read(self.place(project) / "project.json")
 
     def set_options(self, project: str, **changed: Any) -> dict[str, Any]:  # noqa: ANN401 - plain JSON values
-        body = {**self.options(project), **changed}
-        _write(self.place(project) / "project.json", _json(body))
+        with self._lock:
+            body = {**self.options(project), **changed}
+            _write(self.place(project) / "project.json", _json(body))
         return body
 
     # ---- repos ----
@@ -112,29 +116,35 @@ class Store:
 
     def add_source(self, project: str, name: str, address: str) -> Source:
         """The same address twice is the same repo. Another repo with the same name gets a number."""
-        known = self.sources(project)
-        same = next((s for s in known if s.address == address), None)
-        if same:
-            return same
-        taken, wanted = {s.key for s in known}, key_of(name)
-        number = next(n for n in range(1, len(taken) + 2) if (wanted if n == 1 else f"{wanted}-{n}") not in taken)
-        end = "" if number == 1 else f"-{number}"
-        source = Source(wanted + end, name + end, address)
-        self.save_source(project, source)
+        with self._lock:
+            known = self.sources(project)
+            same = next((s for s in known if s.address == address), None)
+            if same:
+                return same
+            taken, wanted = {s.key for s in known} | _FILES, key_of(name)
+            number = next(n for n in range(1, len(taken) + 2) if (wanted if n == 1 else f"{wanted}-{n}") not in taken)
+            end = "" if number == 1 else f"-{number}"
+            source = Source(wanted + end, name + end, address)
+            _write(self.place(project) / source.key / "source.json", _json(asdict(source)))
         return source
 
     def save_source(self, project: str, source: Source) -> None:
-        _write(self.place(project) / key_of(source.key) / "source.json", _json(asdict(source)))
+        """Only for a repo that is still there. Otherwise one removed while it is read would come back."""
+        with self._lock:
+            self.source(project, source.key)
+            _write(self.place(project) / source.key / "source.json", _json(asdict(source)))
 
     def remove_source(self, project: str, key: str) -> None:
-        self.source(project, key)
-        shutil.rmtree(self.place(project) / key)
+        with self._lock:
+            self.source(project, key)
+            shutil.rmtree(self.place(project) / key)
 
     # ---- indexes ----
 
     def save_bundle(self, project: str, key: str, bundle: Bundle) -> None:
-        self.source(project, key)
-        _write(self.place(project) / key / "bundle.gz", bundle.dump())
+        with self._lock:
+            self.source(project, key)
+            _write(self.place(project) / key / "bundle.gz", bundle.dump())
 
     def bundles(self, project: str) -> list[Bundle]:
         return [Bundle.load(path.read_bytes()) for path in sorted(self.place(project).glob("*/bundle.gz"))]

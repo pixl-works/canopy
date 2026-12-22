@@ -191,7 +191,8 @@ def create_app(folder: Path, setup: Setup | None = None) -> FastAPI:
             yield
         readers.pool.shutdown(wait=False, cancel_futures=True)
 
-    app = FastAPI(title="Canopy", version=__version__, lifespan=life)
+    paths: dict[str, Any] = {"docs_url": None, "redoc_url": None, "openapi_url": None} if setup else {}
+    app = FastAPI(title="Canopy", version=__version__, lifespan=life, **paths)
     if setup and people:
         # These need libraries that only a shared Canopy installs.
         from starlette.middleware.sessions import SessionMiddleware  # noqa: PLC0415
