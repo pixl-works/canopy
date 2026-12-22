@@ -1,0 +1,150 @@
+# Canopy for a team on OpenShift. Change the lines marked CHANGE, then: oc apply -f openshift.yaml
+# On plain Kubernetes, leave out the Route, use your own Ingress, and add `fsGroup: 0` to the pod's securityContext.
+# What every setting means: docs/shared.md
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canopy
+data:
+  CANOPY_URL: https://canopy.apps.example.com # CHANGE: the address people type, the same as in the Route
+  CANOPY_LOGIN_ISSUER: https://login.microsoftonline.com/TENANT-ID/v2.0 # CHANGE
+  CANOPY_LOGIN_CLIENT_ID: CLIENT-ID # CHANGE
+  CANOPY_ADMINS: "" # CHANGE after the first sign-in: your id, as the page shows it
+  CANOPY_GIT_HOSTS: https://bitbucket.example.com # CHANGE: the only git hosts this Canopy may talk to
+  CANOPY_MODEL_URL: "" # optional, like https://api.openai.com/v1
+  CANOPY_MODEL_NAME: ""
+  # Behind a proxy, set these three as well:
+  # HTTPS_PROXY: http://proxy.example.com:8080
+  # HTTP_PROXY: http://proxy.example.com:8080
+  # NO_PROXY: .example.com,.svc,localhost
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: canopy
+stringData:
+  CANOPY_LOGIN_CLIENT_SECRET: CHANGE
+  CANOPY_SECRET: CHANGE # from: openssl rand -hex 32
+  CANOPY_MODEL_KEY: ""
+---
+# OpenShift fills this with the public certificates and those of your company.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canopy-ca
+  labels:
+    config.openshift.io/inject-trusted-cabundle: "true"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: canopy
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: canopy
+  labels:
+    app: canopy
+spec:
+  replicas: 1 # never more: the data is in files, and sign-ins are kept in memory
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: canopy
+  template:
+    metadata:
+      labels:
+        app: canopy
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: canopy
+          image: registry.example.com/team/canopy:0.3.0 # CHANGE
+          ports:
+            - containerPort: 7117
+          envFrom:
+            - configMapRef:
+                name: canopy
+            - secretRef:
+                name: canopy
+          env:
+            - name: SSL_CERT_FILE
+              value: /ca/ca-bundle.crt
+            - name: GIT_SSL_CAINFO
+              value: /ca/ca-bundle.crt
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 7117
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 7117
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 4Gi # very large repos need more while they are read
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            - name: ca
+              mountPath: /ca
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: canopy
+        - name: tmp
+          emptyDir: {}
+        - name: ca
+          configMap:
+            name: canopy-ca
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: canopy
+spec:
+  selector:
+    app: canopy
+  ports:
+    - port: 7117
+      targetPort: 7117
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: canopy
+spec:
+  host: canopy.apps.example.com # CHANGE
+  to:
+    kind: Service
+    name: canopy
+  port:
+    targetPort: 7117
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

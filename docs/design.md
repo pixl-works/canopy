@@ -1,6 +1,6 @@
 # Canopy design
 
-Version 0.3.0 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The [guide](guide.md) covers how to use it.
+Version 0.3.0 runs on one person's machine or, with a login, for a team. This page says what is built, why it is built this way, and what comes next. The [guide](guide.md) covers how to use it.
 
 ## What it is
 A free, self-hosted map of code across many repos, with three jobs of equal weight:
@@ -25,7 +25,9 @@ A bundle is one compressed file with names, paths, line numbers and links. There
 - "No link found" is never worded as "safe".
 - Work the map cannot place is left out of the suggested order and shown as "Decide by hand".
 - Projects never mix.
-- The server only answers requests addressed to this machine, and refuses writes that come from another website.
+- The server only answers requests addressed to it by its own name, and refuses writes that come from another website.
+- A model never gets source code, and never decides what Canopy itself says.
+- On a shared server, a project does not exist for people without a role in it.
 
 ## Side by side
 Each piece of work is a list of routes, functions, files or lines, or an open change. Every pair gets one verdict with its reason:
@@ -76,15 +78,21 @@ CodeGraph (MIT) does the parsing, with telemetry off. Its index is an internal f
 
 The numbers are in the [guide](guide.md#does-it-save-tokens), with the cases where it does not help.
 
+## A model
+`model.py` lets a model use the same lookups as everybody else, for at most six rounds. It answers in sentences and points at places by number. Canopy fills in the places and drops every sentence that names something the lookups did not return. That stops invented names. It does not stop a wrong conclusion about real ones, so the page marks these answers as written by a model and keeps Canopy's own answer next to them.
+
+## A shared server
+`access.py` holds roles, people and keys, `signin.py` the OpenID Connect part through Authlib. The provider only says who somebody is. Roles are given inside Canopy, so nobody needs a new group for every project. All settings that reach outside, such as git hosts, the model and the login itself, come from the environment. An admin of the page cannot point the server at other places in the network.
+
 ## Not proven
 - That whole tasks get cheaper for agents. On 18 Django bugs they did not, see the [guide](guide.md#whole-coding-tasks). Finding code did get cheaper, with one agent and one model.
 - That the verdicts predict real conflicts. They show links.
 - That reach says how bad a mistake is.
-- Reading private repos from a real Bitbucket Data Center or through a company proxy. The tests use a stand-in for Bitbucket.
+- Reading private repos from a real Bitbucket Data Center or through a company proxy, and signing in with a real Entra tenant. The tests use stand-ins for both.
+- That answers of a model are right. We read a dozen by hand, with one model.
 - How complete Scala is. Its functions and links are read, its routes are not.
 
 ## Next
-1. **A shared server.** Login through any standard identity provider, roles per project, a container image that runs as a random user, and `canopy push` from CI for networks where the server cannot reach the repos. Nobody else should use a server before login exists.
-2. **Pull requests from the host.** Today open changes are unmerged branches. Reading real pull requests adds title, author and state. Writing back would be a separate setting with its own token.
+1. **Pull requests from the host.** Today open changes are unmerged branches. Reading real pull requests adds title, author and state. Writing back would be a separate setting with its own token.
+2. **`canopy push` from CI**, for networks where the server cannot reach the repos.
 3. **More links.** Message topics, shared database tables, gRPC, and compiler data for TypeScript and Java.
-4. **Free questions.** Any OpenAI-compatible model, off by default, and it may only name things that exist in the map.

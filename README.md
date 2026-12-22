@@ -60,6 +60,14 @@ claude mcp add canopy -- canopy mcp
 
 Canopy answers from your machine, but an agent passes those answers on to its model: names, paths and single lines of code.
 
+Two things are off until you want them:
+
+- **A model for free questions.** Canopy understands a fixed set of questions by itself. Connect OpenAI, Databricks or your own
+  server, and it also answers "What happens when somebody saves a visit?", with links to the places.
+  [How it works](https://github.com/pixl-works/canopy/blob/main/docs/guide.md#connect-a-model)
+- **One Canopy for a team.** Sign-in with Microsoft Entra or another OpenID Connect provider, three roles per project, and an
+  image for OpenShift. [How to run it](https://github.com/pixl-works/canopy/blob/main/docs/shared.md)
+
 ## How it works
 
 ```mermaid
@@ -79,7 +87,8 @@ flowchart LR
 
 - CodeGraph parses a temporary copy of each repo. Canopy adds the routes it serves and calls, its packages and its open branches.
 - Repos are joined only through something they declare. Two functions with the same name are never enough.
-- There is no account, no database and no model, and Canopy sends your code nowhere. It never runs code from your repos.
+- On your machine there is no account and no database. Your source code goes nowhere, not even to a model you connect:
+  that gets names, paths and links. Canopy never runs code from your repos.
 - It shows links and leaves the verdict to you. A missing link does not mean a change is safe, and a route that
   "nobody calls" can still have a caller the map missed.
 
@@ -110,5 +119,6 @@ the page. If you have a single repo and only want to feed an agent, try CodeGrap
 ## More
 
 - [Guide](https://github.com/pixl-works/canopy/blob/main/docs/guide.md): all commands, agent setup, measurements, limits, settings and development.
+- [One Canopy for a team](https://github.com/pixl-works/canopy/blob/main/docs/shared.md): image, sign-in, roles, OpenShift.
 - [Design](https://github.com/pixl-works/canopy/blob/main/docs/design.md): how it is built, what is not proven, and what comes next.
 - Bugs and questions: [GitHub issues](https://github.com/pixl-works/canopy/issues).

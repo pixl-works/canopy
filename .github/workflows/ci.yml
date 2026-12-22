@@ -78,3 +78,23 @@ jobs:
         run: |
           uv sync --python 3.12
           uv run pytest -q
+
+  # The image for teams, started the way a strict cluster does: any user, read-only, no rights.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f Containerfile -t canopy .
+      - name: Start it as a random user
+        run: |
+          docker run -d --name canopy --user 54321:0 --read-only --cap-drop=ALL --security-opt=no-new-privileges --tmpfs /tmp \
+            -v canopy:/data -p 7117:7117 -e CANOPY_URL=http://localhost:7117 -e CANOPY_LOGIN_ISSUER=https://login.example.com \
+            -e CANOPY_LOGIN_CLIENT_ID=canopy -e CANOPY_LOGIN_CLIENT_SECRET=none -e CANOPY_SECRET="$(openssl rand -hex 32)" canopy
+          for i in $(seq 30); do curl -sf localhost:7117/api/health && break; sleep 1; done
+          curl -sf localhost:7117/ | grep -q '<div id="root">'
+          [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:7117/api/projects)" = 401 ]
+      - if: failure()
+        run: docker logs canopy

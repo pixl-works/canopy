@@ -51,6 +51,33 @@ Add `--json` to any of them for scripts.
 
 `canopy parallel` compares pieces of work and puts them into waves. `canopy changes` lists open branches, biggest first, with what to know before reviewing them.
 
+## Connect a model
+
+Canopy answers a fixed set of questions by itself, without any model. For everything else you can connect one:
+
+```sh
+canopy model https://api.openai.com/v1 --name MODEL      # asks for the key
+canopy ask --explain "What happens when somebody saves a visit for a pet?"
+```
+
+On the page it is under Settings. A question Canopy does not understand then goes to the model at once. For all others there is a button below the answer.
+
+| Service | Address | Name |
+|---|---|---|
+| OpenAI | `https://api.openai.com/v1` | the model |
+| Databricks | `https://WORKSPACE/serving-endpoints` | the serving endpoint |
+| Your own server or a company gateway | its address up to `/chat/completions` | as the server calls it |
+
+It has to speak OpenAI's chat completions and be able to call tools. Canopy tries that once before it saves anything.
+
+- **What the model gets:** your question, and the names, paths, links and titles of open changes it looks up. Never source code.
+- **What it can do:** search, ask the same questions as you, open folders and compare work. All of that only reads.
+- **What Canopy checks:** the model points at places by number, and Canopy fills in what the map says there. A sentence with a name that no lookup returned is left out, and the answer says how many were.
+- **What nobody checks:** whether a sentence is right. A model can connect real places in a wrong way, so open the places before you rely on it.
+- The key is in `~/.canopy/model.json`, which only your user may read. `canopy model --remove` deletes it.
+
+We tried it with one small model (Claude Haiku 4.5) through a gateway. OpenAI and Databricks follow their documentation and are untested.
+
 ## Use it from a coding agent
 
 `canopy mcp` answers agents over [MCP](https://modelcontextprotocol.io). The agent starts it by itself, and the page does not have to run. Read your repos with `canopy add` first, from the folders the agent works in.
@@ -129,9 +156,9 @@ Two repos are only joined through something they both declare: a route or a pack
 
 ## What it keeps
 
-One folder, `~/.canopy` (or `CANOPY_HOME`), with one compressed file per repo: names, paths, line numbers, links and branch titles. No source code. The only secrets in there are the tokens you save with `canopy login`. Canopy works on its own temporary copy and deletes it after reading. It never writes to your repos and never runs their code or git hooks.
+One folder, `~/.canopy` (or `CANOPY_HOME`), with one compressed file per repo: names, paths, line numbers, links and branch titles. No source code. The only secrets in there are the tokens you save with `canopy login` and the key of a model. Canopy works on its own temporary copy and deletes it after reading. It never writes to your repos and never runs their code or git hooks.
 
-The page only answers requests from the same machine. There is no login yet, so do not put it on a shared server.
+The page only answers requests from the same machine. For a server that a whole team uses, see [One Canopy for a team](shared.md).
 
 ## Settings
 
@@ -139,6 +166,7 @@ The page only answers requests from the same machine. There is no login yet, so 
 |---|---|
 | `CANOPY_HOME` | Where the data lives. Default: `~/.canopy` |
 | `CANOPY_CODEGRAPH` | Path of a CodeGraph 1.6.7 command, if npm cannot fetch it |
+| `CANOPY_MODEL_URL`, `CANOPY_MODEL_NAME`, `CANOPY_MODEL_KEY` | A model, instead of `canopy model` |
 
 npm uses its own settings, so a company registry or proxy in `.npmrc` works here too.
 
