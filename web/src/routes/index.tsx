@@ -1,13 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { Navigate, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { projectsQuery, useAddProject } from '@/api/queries'
+import { meQuery, projectsQuery, useAddProject } from '@/api/queries'
+import { Account } from '@/features/settings/account'
 import { AddRepo } from '@/features/start/add-repo'
-import { Failure } from '@/ui/notice'
+import { Failure, Notice } from '@/ui/notice'
 
 export const Route = createFileRoute('/')({ component: Start })
 
 function Start() {
   const { data, error, refetch } = useQuery(projectsQuery)
+  const { data: me } = useQuery(meQuery)
   const add = useAddProject()
   const navigate = useNavigate()
   const first = data?.find((project) => project.repos > 0) ?? data?.[0]
@@ -21,15 +23,25 @@ function Start() {
         </p>
       </header>
       {error && <Failure error={error} onRetry={() => void refetch()} />}
-      {data && (
+      {data && me && !me.admin && (
+        <Notice title="You have no project yet">
+          <p>An admin has to give you a role first. Send them this id if they cannot find you by name:</p>
+          <p className="code text-ink mt-2 select-all">{me.id}</p>
+        </Notice>
+      )}
+      {data && me?.admin && (
         <AddRepo
           project={async () => (await add.mutateAsync('My code')).key}
           onAdded={(project) => void navigate({ to: '/p/$project', params: { project } })}
         />
       )}
-      <p className="text-muted max-w-[60ch] text-sm">
-        Everything runs on this machine. Nothing is sent anywhere, and no model is involved.
-      </p>
+      {me?.shared ? (
+        <Account me={me} />
+      ) : (
+        <p className="text-muted max-w-[60ch] text-sm">
+          Everything runs on this machine. Nothing is sent anywhere, and no model is involved.
+        </p>
+      )}
     </main>
   )
 }

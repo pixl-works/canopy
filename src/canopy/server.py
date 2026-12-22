@@ -1,26 +1,40 @@
-"""HTTP and the page. Made to run on your own machine: it only answers requests addressed to this machine."""
+"""HTTP and the page.
+
+On your own machine it only answers requests addressed to that machine, and there is no login.
+A shared Canopy has a setup: then everybody signs in, and every route asks for a role.
+"""
 
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, SecretStr
 from starlette.exceptions import HTTPException
+from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import Scope
 
 from canopy import __version__, codegraph, decide, shapes
+from canopy.access import NotAllowedError, NotSignedInError, People, Person, Setup
 from canopy.service import Canopy
 from canopy.store import Source, Store
 
+if TYPE_CHECKING:
+    from mcp.server import MCPServer
+    from mcp.server.mcpserver import Context
+
 WEB = Path(__file__).parent / "web"
+_OPEN = TransportSecuritySettings(enable_dns_rebinding_protection=False)  # the guard below checks the name already
 _HEADERS = {
     "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
     "object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
@@ -53,6 +67,16 @@ class Plans(BaseModel):
 
 class Options(BaseModel):
     hotspots: list[str] | None = Field(default=None, max_length=200)
+
+
+class Role(BaseModel):
+    person: str = Field(min_length=1, max_length=300)
+    role: str = Field(default="", max_length=20)
+
+
+class Admin(BaseModel):
+    person: str = Field(min_length=1, max_length=300)
+    admin: bool
 
 
 class Done(BaseModel):
@@ -97,49 +121,143 @@ class Readers:
                     self.start(project, source)
 
 
-def create_app(folder: Path) -> FastAPI:
-    canopy = Canopy(Store(folder))
+class Gate:
+    """Asks who is there and what they may do. Without a setup, whoever sits at this machine may do everything."""
+
+    def __init__(self, setup: Setup | None, people: People | None) -> None:
+        self.setup, self.people = setup, people
+        self.cookie = ("__Host-canopy" if setup.secure else "canopy") if setup else ""
+
+    def who(self, request: Request) -> Person:
+        if self.people is None:
+            return Person("", "", admin=True)
+        return self.people.by_session(request.cookies.get(self.cookie, ""))
+
+    def crowd(self) -> People:
+        if self.people is None:
+            raise KeyError("This Canopy runs for one person only, so there are no people and keys. See: canopy serve --shared")
+        return self.people
+
+    def project(self, role: str) -> Any:  # noqa: ANN401 - FastAPI types it like this
+        def check(request: Request, project: str) -> None:
+            person = self.who(request)
+            if not person.may(project, "look"):
+                raise KeyError(f"There is no project called {project}.")
+            if not person.may(project, role):
+                raise NotAllowedError(f"This needs the role {role} in this project. An admin of the project can give it to you.")
+
+        return Depends(check)
+
+    def admin(self) -> Any:  # noqa: ANN401
+        def check(request: Request) -> None:
+            if not self.who(request).admin:
+                raise NotAllowedError("Only an admin of this Canopy may do that.")
+
+        return Depends(check)
+
+    def by_key(self, headers: Mapping[str, str]) -> Person:
+        """For coding agents: a personal key instead of a session."""
+        kind, _, secret = headers.get("authorization", "").partition(" ")
+        if self.people is None or kind.lower() != "bearer":
+            raise NotSignedInError("Send a Canopy key: Authorization: Bearer canopy_...")
+        return self.people.by_key(secret.strip())
+
+
+def create_app(folder: Path, setup: Setup | None = None) -> FastAPI:
+    canopy = Canopy(Store(folder), setup)
     readers = Readers(canopy)
+    people = People(folder, setup.admins, setup.hours) if setup else None
+    gate = Gate(setup, people)
+    agents = _agents(canopy, gate) if setup else None
 
     @asynccontextmanager
     async def life(_: FastAPI) -> AsyncIterator[None]:
         readers.resume()
-        yield
+        async with agents.session_manager.run() if agents else nullcontext():
+            yield
         readers.pool.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(title="Canopy", version=__version__, lifespan=life)
-    app.middleware("http")(
-        _guard({"127.0.0.1", "localhost", "::1", *filter(None, os.environ.get("CANOPY_HOSTS", "").split(","))})
-    )
+    if setup and people:
+        from canopy import signin  # noqa: PLC0415 - needs libraries that only the shared Canopy installs
+
+        app.add_middleware(
+            SessionMiddleware,
+            secret_key=signin.cookie_secret(setup),
+            session_cookie="canopy_signin",
+            max_age=600,
+            https_only=setup.secure,
+        )
+        app.include_router(signin.router(setup, people))
+    app.middleware("http")(_guard(setup, gate))
+    app.add_exception_handler(RequestValidationError, _unreadable)
+    app.add_exception_handler(NotSignedInError, _nobody)
+    app.add_exception_handler(NotAllowedError, _refused)
     app.add_exception_handler(KeyError, _missing)
     app.add_exception_handler(ValueError, _wrong)
 
     @app.get("/api/health")
     def health() -> shapes.Health:
-        return {"status": "ok", "version": __version__, "parser": bool(codegraph.find(folder)), "folder": str(folder)}
+        return {
+            "status": "ok",
+            "version": __version__,
+            "parser": bool(codegraph.find(folder)),
+            "folder": "" if setup else str(folder),
+        }
 
-    app.include_router(_hosts(canopy))
-    app.include_router(_projects(canopy))
-    app.include_router(_repos(canopy, readers))
-    app.include_router(_answers(canopy))
+    app.include_router(_people(canopy, gate))
+    app.include_router(_keys(gate))
+    app.include_router(_hosts(canopy, gate))
+    app.include_router(_projects(canopy, gate))
+    app.include_router(_repos(canopy, readers, gate))
+    app.include_router(_answers(canopy, gate))
+    if agents:
+        app.router.routes.extend(
+            agents.streamable_http_app(json_response=True, stateless_http=True, transport_security=_OPEN).routes
+        )
     app.mount("/", Page(directory=WEB, html=True, check_dir=False), name="web")
     return app
 
 
-def _guard(allowed: set[str]) -> Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]:
+def _agents(canopy: Canopy, gate: Gate) -> MCPServer:
+    from canopy import agents  # noqa: PLC0415 - slow to load, and only a shared Canopy answers agents over HTTP
+
+    def mine(ctx: Context) -> dict[str, str]:
+        person = gate.by_key(ctx.headers or {})
+        return {k: n for k, n in canopy.store.projects().items() if person.may(k, "look")}
+
+    return agents.create(canopy, mine=mine)
+
+
+def _guard(setup: Setup | None, gate: Gate) -> Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]:
+    allowed = {"127.0.0.1", "localhost", "::1", *filter(None, os.environ.get("CANOPY_HOSTS", "").split(","))}
+    if setup:
+        allowed = {urlsplit(setup.url).hostname or ""}
+
     async def guard(request: Request, forward: Callable[[Request], Awaitable[Response]]) -> Response:
         """Other websites open in the same browser must not be able to use this server."""
         host = request.headers.get("host", "")
         name = urlsplit(f"//{host}").hostname or ""
         origin = request.headers.get("origin")
-        if name not in allowed:
+        if name not in allowed and not (setup and request.url.path == "/api/health"):  # a cluster asks by number
             return JSONResponse({"error": f"This server does not answer to the name {name}. Set CANOPY_HOSTS to allow it."}, 403)
-        if request.method not in ("GET", "HEAD") and origin and urlsplit(origin).netloc != host:
+        if (
+            request.method not in ("GET", "HEAD")
+            and origin
+            and (origin != setup.url if setup else urlsplit(origin).netloc != host)
+        ):
             return JSONResponse({"error": "This request came from another website."}, 403)
+        if setup and request.url.path == "/mcp":
+            try:
+                gate.by_key(request.headers)
+            except NotSignedInError as err:
+                return JSONResponse({"error": str(err)}, 401, {"WWW-Authenticate": "Bearer"})
         response = await forward(request)
         response.headers.update(_HEADERS)
+        if setup and setup.secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if not request.url.path.startswith("/assets/"):
-            response.headers["Cache-Control"] = "no-cache"
+            response.headers["Cache-Control"] = "no-store" if setup and request.url.path.startswith("/api/") else "no-cache"
         return response
 
     return guard
@@ -149,67 +267,157 @@ async def _missing(_: Request, err: Exception) -> Response:
     return JSONResponse({"error": str(err.args[0]) if err.args else "Not found"}, 404)
 
 
+async def _unreadable(_: Request, err: Exception) -> Response:
+    """Says which field is wrong, but never repeats what was sent: it could be a token."""
+    rows = err.errors() if isinstance(err, RequestValidationError) else []
+    said = "; ".join(f"{'.'.join(str(p) for p in row['loc'][1:])}: {row['msg']}" for row in rows)
+    return JSONResponse({"error": said or "This request cannot be read."}, 422)
+
+
+async def _nobody(_: Request, err: Exception) -> Response:
+    return JSONResponse({"error": str(err)}, 401)
+
+
+async def _refused(_: Request, err: Exception) -> Response:
+    return JSONResponse({"error": str(err)}, 403)
+
+
 async def _wrong(_: Request, err: Exception) -> Response:
     return JSONResponse({"error": str(err)}, 400)
 
 
-def _hosts(canopy: Canopy) -> APIRouter:
-    router = APIRouter(prefix="/api/hosts")
+def _people(canopy: Canopy, gate: Gate) -> APIRouter:
+    router = APIRouter(prefix="/api")
 
-    @router.get("")
-    def logins() -> list[shapes.HostRow]:
-        return canopy.logins()
+    @router.get("/me")
+    def me(request: Request) -> shapes.Me:
+        person = gate.who(request)
+        return {
+            "shared": gate.people is not None,
+            "id": person.id,
+            "name": person.name,
+            "mail": person.mail,
+            "admin": person.admin,
+        }
 
-    @router.post("")
-    def login(body: NewLogin) -> shapes.Login:
-        return canopy.login(body.address, body.token.get_secret_value(), body.user, body.ca)
+    @router.get("/projects/{project}/people", dependencies=[gate.project("admin")])
+    def members(project: str) -> list[shapes.Member]:
+        return [
+            {
+                "id": p.id,
+                "name": p.name,
+                "mail": p.mail,
+                "admin": p.admin,
+                "role": p.roles.get(project, ""),
+                "seen": p.seen,
+            }
+            for p in gate.crowd().all()
+        ]
 
-    @router.delete("")
-    def logout(address: str) -> Done:
-        canopy.logout(address)
+    @router.post("/projects/{project}/people", dependencies=[gate.project("admin")])
+    def give(project: str, body: Role) -> Done:
+        canopy.store.place(project)
+        gate.crowd().set_role(body.person, project, body.role)
+        return Done()
+
+    @router.post("/people/admin", dependencies=[gate.admin()])
+    def set_admin(body: Admin) -> Done:
+        gate.crowd().set_admin(body.person, body.admin)
+        return Done()
+
+    @router.delete("/people", dependencies=[gate.admin()])
+    def remove(person: str) -> Done:
+        gate.crowd().remove(person)
         return Done()
 
     return router
 
 
-def _projects(canopy: Canopy) -> APIRouter:
+def _keys(gate: Gate) -> APIRouter:
+    router = APIRouter(prefix="/api/keys", dependencies=[Depends(gate.who)])
+
+    @router.get("")
+    def keys(request: Request) -> list[shapes.KeyRow]:
+        return [{"id": k.id, "name": k.name, "until": k.until} for k in gate.crowd().keys(gate.who(request).id)]
+
+    @router.post("")
+    def add_key(request: Request, body: Named) -> shapes.NewKey:
+        key, secret = gate.crowd().add_key(gate.who(request).id, body.name)
+        return {"key": {"id": key.id, "name": key.name, "until": key.until}, "secret": secret}
+
+    @router.delete("/{key}")
+    def remove_key(request: Request, key: str) -> Done:
+        gate.crowd().remove_key(gate.who(request).id, key)
+        return Done()
+
+    return router
+
+
+def _hosts(canopy: Canopy, gate: Gate) -> APIRouter:
+    router = APIRouter(prefix="/api/projects/{project}/hosts", dependencies=[gate.project("admin")])
+
+    @router.get("")
+    def logins(project: str) -> list[shapes.HostRow]:
+        return canopy.logins(project)
+
+    @router.post("")
+    def login(project: str, body: NewLogin) -> shapes.Login:
+        return canopy.login(body.address, body.token.get_secret_value(), body.user, body.ca, project)
+
+    @router.delete("")
+    def logout(project: str, address: str) -> Done:
+        canopy.logout(address, project)
+        return Done()
+
+    return router
+
+
+def _projects(canopy: Canopy, gate: Gate) -> APIRouter:
     router, store = APIRouter(prefix="/api/projects"), canopy.store
 
     @router.get("")
-    def projects() -> list[shapes.ProjectRow]:
-        return [{"key": k, "name": n, "repos": len(store.sources(k))} for k, n in store.projects().items()]
+    def projects(request: Request) -> list[shapes.ProjectRow]:
+        person = gate.who(request)
+        return [
+            {"key": k, "name": n, "repos": len(store.sources(k))} for k, n in store.projects().items() if person.may(k, "look")
+        ]
 
-    @router.post("")
+    @router.post("", dependencies=[gate.admin()])
     def add_project(body: Named) -> shapes.ProjectRow:
         key = store.add_project(body.name)
         return {"key": key, "name": store.projects()[key], "repos": len(store.sources(key))}
 
-    @router.delete("/{project}")
+    @router.delete("/{project}", dependencies=[gate.project("admin")])
     def remove_project(project: str) -> Done:
         store.remove_project(project)
+        if gate.people:
+            gate.people.forget_project(project)
         return Done()
 
-    @router.get("/{project}")
-    def show_project(project: str) -> shapes.Project:
+    @router.get("/{project}", dependencies=[gate.project("look")])
+    def show_project(project: str, request: Request) -> shapes.Project:
+        person = gate.who(request)
         return {
             "key": project,
             "version": canopy.version(project),
             "name": store.projects().get(project, project),
             "sources": store.sources(project),
+            "role": "admin" if person.admin else person.roles.get(project, ""),
             "hotspots": canopy.hotspots(project),
         }
 
-    @router.patch("/{project}")
-    def set_options(project: str, body: Options) -> shapes.Project:
+    @router.patch("/{project}", dependencies=[gate.project("manage")])
+    def set_options(project: str, body: Options, request: Request) -> shapes.Project:
         wanted = decide.HOTSPOTS if body.hotspots is None else [x.strip() for x in body.hotspots if x.strip()]
         store.set_options(project, hotspots=wanted)
-        return show_project(project)
+        return show_project(project, request)
 
     return router
 
 
-def _repos(canopy: Canopy, readers: Readers) -> APIRouter:
-    router, store = APIRouter(prefix="/api/projects/{project}"), canopy.store
+def _repos(canopy: Canopy, readers: Readers, gate: Gate) -> APIRouter:
+    router = APIRouter(prefix="/api/projects/{project}", dependencies=[gate.project("manage")])
+    store = canopy.store
 
     @router.post("/repos")
     def add_repo(project: str, body: Address) -> list[Source]:
@@ -241,8 +449,8 @@ def _repos(canopy: Canopy, readers: Readers) -> APIRouter:
     return router
 
 
-def _answers(canopy: Canopy) -> APIRouter:
-    router = APIRouter(prefix="/api/projects/{project}")
+def _answers(canopy: Canopy, gate: Gate) -> APIRouter:
+    router = APIRouter(prefix="/api/projects/{project}", dependencies=[gate.project("look")])
 
     @router.get("/map")
     def show_map(project: str) -> shapes.MapData:

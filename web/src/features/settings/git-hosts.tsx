@@ -8,11 +8,11 @@ const EMPTY: NewLogin = { address: '', token: '', user: '', ca: '' }
 const KINDS: Record<string, string> = { bitbucket: 'Bitbucket', github: 'GitHub' }
 
 /** Tokens go in here and never come back out: the server only tells which hosts have one. */
-export function GitHosts() {
-  const { data = [] } = useQuery(hostsQuery)
+export function GitHosts({ project, shared }: { project: string; shared: boolean }) {
+  const { data = [] } = useQuery(hostsQuery(project))
   const [form, setForm] = useState(EMPTY)
-  const login = useLogin()
-  const logout = useLogout()
+  const login = useLogin(project)
+  const logout = useLogout(project)
   const set = (part: Partial<NewLogin>) => setForm((old) => ({ ...old, ...part }))
   const send = (event: FormEvent) => {
     event.preventDefault()
@@ -22,8 +22,10 @@ export function GitHosts() {
   return (
     <>
       <p className="text-muted mb-3 max-w-[65ch]">
-        For private repos over HTTPS. Create an access token on your git host that may only read, and save it here. SSH addresses use the
-        key of this machine.
+        For private repos over HTTPS. Create an access token on your git host that may only read, and save it here.{' '}
+        {shared
+          ? 'It is used for this project only. Everybody with a role here can then see the map of what the token can read.'
+          : 'SSH addresses use the key of this machine.'}
       </p>
       <ul className="mb-4">
         {data.map((host) => (
@@ -66,19 +68,21 @@ export function GitHosts() {
           />
         </label>
         <details>
-          <summary className="cursor-pointer py-1">Company certificate or user name</summary>
+          <summary className="cursor-pointer py-1">{shared ? 'User name' : 'Company certificate or user name'}</summary>
           <div className="mt-2 grid gap-3">
-            <label className="block">
-              <span className="mb-1.5 block">Certificate file on this machine</span>
-              <input
-                className="field"
-                placeholder="/etc/ssl/company-ca.pem"
-                autoCapitalize="off"
-                spellCheck={false}
-                value={form.ca}
-                onChange={(event) => set({ ca: event.target.value })}
-              />
-            </label>
+            {!shared && (
+              <label className="block">
+                <span className="mb-1.5 block">Certificate file on this machine</span>
+                <input
+                  className="field"
+                  placeholder="/etc/ssl/company-ca.pem"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  value={form.ca}
+                  onChange={(event) => set({ ca: event.target.value })}
+                />
+              </label>
+            )}
             <label className="block">
               <span className="mb-1.5 block">User name, only if the host asks for one next to the token</span>
               <input

@@ -8,7 +8,7 @@ import { count } from '@/lib/words'
 import { IconButton } from '@/ui/icon-button'
 
 /** Projects never mix: names, links and answers of one are not visible in another. */
-export function Projects({ current }: { current: string }) {
+export function Projects({ current, admin }: { current: string; admin: boolean }) {
   const { data = [] } = useQuery(projectsQuery)
   const [name, setName] = useState('')
   const add = useAddProject()
@@ -32,23 +32,25 @@ export function Projects({ current }: { current: string }) {
             <Link to="/p/$project" params={{ project: row.key }} className="min-w-0 flex-1 py-2">
               <b className="wrap-anywhere">{row.name}</b> <span className="text-muted text-sm">{count(row.repos, 'repo')}</span>
             </Link>
-            <IconButton icon={Trash2} label={`Remove the project ${row.name}`} onClick={() => drop(row)} />
+            {admin && <IconButton icon={Trash2} label={`Remove the project ${row.name}`} onClick={() => drop(row)} />}
           </li>
         ))}
       </ul>
-      <form onSubmit={create} className="mt-4 flex flex-wrap gap-2.5">
-        <input
-          className="field w-auto min-w-0 flex-[1_1_220px]"
-          aria-label="Name of the new project"
-          placeholder="Name of the new project"
-          maxLength={80}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <button type="submit" className="btn" disabled={add.isPending}>
-          Create
-        </button>
-      </form>
+      {admin && (
+        <form onSubmit={create} className="mt-4 flex flex-wrap gap-2.5">
+          <input
+            className="field w-auto min-w-0 flex-[1_1_220px]"
+            aria-label="Name of the new project"
+            placeholder="Name of the new project"
+            maxLength={80}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <button type="submit" className="btn" disabled={add.isPending}>
+            Create
+          </button>
+        </form>
+      )}
       {(add.error ?? remove.error) && <p role="alert">{(add.error ?? remove.error)?.message}</p>}
     </>
   )

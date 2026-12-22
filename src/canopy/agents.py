@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context  # noqa: TC002 - the library reads the types while running
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -49,9 +50,9 @@ _LOAD = {"anthropic/alwaysLoad": True}
 ProjectField = Annotated[str, Field(description="Only needed if Canopy asks for it")]
 
 
-def pick(canopy: Canopy, wanted: str, folder: Path) -> str:
+def pick(canopy: Canopy, wanted: str, folder: Path, known: dict[str, str] | None = None) -> str:
     """The project somebody named, the only one, or the one that holds the folder the agent works in."""
-    known = canopy.store.projects()
+    known = canopy.store.projects() if known is None else known
     if wanted:
         for key, name in known.items():
             if wanted.lower() in (key, name.lower()):
@@ -273,9 +274,15 @@ def open_changes(canopy: Canopy, project: str) -> str:
     return "\n".join([*lines, *(f"{v.verdict}: {v.a} and {v.b}. {v.why}" for v in found["pairs"][:PAIRS])])
 
 
-def create(canopy: Canopy, project: str = "", folder: Path | None = None) -> MCPServer:
+def create(
+    canopy: Canopy, project: str = "", folder: Path | None = None, mine: Callable[[Context], dict[str, str]] | None = None
+) -> MCPServer:
+    """The three tools. `mine` tells which projects the caller may see, for a shared Canopy."""
     server = MCPServer("canopy", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING")
     here = folder or Path.cwd()
+
+    def which(wanted: str, ctx: Context) -> str:
+        return pick(canopy, wanted or project, here, mine(ctx) if mine else None)
 
     def tool(description: str) -> Callable[[Callable[..., str]], Callable[..., str]]:
         return server.tool(description=description, annotations=_READS, meta=_LOAD, structured_output=False)
@@ -292,21 +299,23 @@ def create(canopy: Canopy, project: str = "", folder: Path | None = None) -> MCP
                 description="Like: what breaks if I change GET /users/{id}, who calls Store.save, call chain from A.run to B.save"
             ),
         ],
+        ctx: Context,
         project_name: ProjectField = "",
     ) -> str:
-        return describe(canopy, pick(canopy, project_name or project, here), question)
+        return describe(canopy, which(project_name, ctx), question)
 
     @tool("Before splitting work: which pieces can run side by side, which clash, and which need an order.")
     def parallel(
         work: Annotated[
             dict[str, list[str]], Field(description="Name of each piece, with the functions, files or routes it changes")
         ],
+        ctx: Context,
         project_name: ProjectField = "",
     ) -> str:
-        return side_by_side(canopy, pick(canopy, project_name or project, here), work)
+        return side_by_side(canopy, which(project_name, ctx), work)
 
     @tool("Open branches, biggest first, with facts for the reviewer and which of them affect each other.")
-    def changes(project_name: ProjectField = "") -> str:
-        return open_changes(canopy, pick(canopy, project_name or project, here))
+    def changes(ctx: Context, project_name: ProjectField = "") -> str:
+        return open_changes(canopy, which(project_name, ctx))
 
     return server

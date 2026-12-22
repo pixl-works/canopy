@@ -10,18 +10,25 @@ import json
 import os
 import re
 import ssl
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlsplit
 
+from canopy.store import write_private
+
 if TYPE_CHECKING:
     from http.client import HTTPMessage
     from pathlib import Path
     from typing import IO
 
+    from canopy.access import Box
+
 LIMIT = 300  # repos taken from one project
+_WRITING = threading.RLock()  # two people saving a login at once must not lose one
+_FORBIDDEN = 403
 _BITBUCKET = re.compile(
     r"^(?P<base>https?://[^/?#]+(?:/[^/?#]+)*?)/(?P<kind>projects|users)/(?P<owner>[^/?#]+)"
     r"(?:/repos/(?P<repo>[^/?#]+)(?:[/?#].*)?|/?(?:\?.*)?)$"
@@ -52,13 +59,23 @@ class Host:
             return "Basic " + base64.b64encode(f"{user}:{self.token}".encode()).decode()
         return f"Bearer {self.token}"
 
+    def hide(self, text: str) -> str:
+        """Take the token out of what a host or git said, in both forms it is sent in."""
+        for secret in (self.token, self.header().partition(" ")[2]) if self.token else ():
+            text = text.replace(secret, "(token)")
+        return text
+
     def env(self) -> dict[str, str]:
         """Settings for one git call. Needs git 2.31 or newer. Keeps settings that already come in this way."""
         settings = [
-            (f"http.{self.address}/.extraHeader", f"Authorization: {self.header()}"),
             ("http.followRedirects", "false"),  # a redirect must not carry the token somewhere else
-            ("credential.helper", ""),
+            (f"http.{self.address}/.followRedirects", "false"),  # also if the own git config allows it for this host
         ]
+        if self.token:
+            settings += [
+                (f"http.{self.address}/.extraHeader", f"Authorization: {self.header()}"),
+                ("credential.helper", ""),
+            ]
         if self.ca:
             settings.append((f"http.{self.address}/.sslCAInfo", self.ca))
         start = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
@@ -73,7 +90,7 @@ def clean_host(address: str) -> str:
     text = address.strip().strip("\"'")
     text = text if "://" in text else f"https://{text}"
     parts = urlsplit(text)
-    if parts.scheme not in ("https", "http") or not parts.hostname or parts.username or re.search(r"\s", text):
+    if parts.scheme not in ("https", "http") or not parts.hostname or "@" in parts.netloc or re.search(r"\s", text):
         raise ValueError("Write the host like https://bitbucket.example.com, without a name or token in it.")
     found = _BITBUCKET.match(text)
     if found:
@@ -85,8 +102,9 @@ def clean_host(address: str) -> str:
 class Hosts:
     """The saved logins: one file that only its owner may read."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, box: Box | None = None) -> None:
         self.path = folder / "hosts.json"
+        self.box = box
 
     def all(self) -> list[Host]:
         if not self.path.is_file():
@@ -95,27 +113,27 @@ class Hosts:
         return [Host(**row) for row in body["hosts"]]
 
     def _keep(self, hosts: list[Host]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fresh = self.path.with_name(".hosts-new")
-        fresh.unlink(missing_ok=True)
-        handle = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            json.dump({"hosts": [asdict(h) for h in hosts]}, file, indent=2)
-        fresh.replace(self.path)
+        write_private(self.path, json.dumps({"hosts": [asdict(h) for h in hosts]}, indent=2).encode())
 
     def save(self, host: Host) -> None:
-        self._keep(sorted([*(h for h in self.all() if h.address != host.address), host], key=lambda h: h.address))
+        if self.box:
+            host = replace(host, token=self.box.close(host.token))
+        with _WRITING:
+            self._keep(sorted([*(h for h in self.all() if h.address != host.address), host], key=lambda h: h.address))
 
     def remove(self, address: str) -> None:
-        kept = [h for h in self.all() if h.address != address]
-        if len(kept) == len(self.all()):
-            raise KeyError(f"There is no login for {address}.")
-        self._keep(kept)
+        with _WRITING:
+            known = self.all()
+            kept = [h for h in known if h.address != address]
+            if len(kept) == len(known):
+                raise KeyError(f"There is no login for {address}.")
+            self._keep(kept)
 
     def of(self, address: str) -> Host | None:
         """The login for an address. The longest match wins, and only at a slash, so names that merely start alike differ."""
         fits = [h for h in self.all() if address == h.address or address.startswith(h.address + "/")]
-        return max(fits, key=lambda h: len(h.address), default=None)
+        best = max(fits, key=lambda h: len(h.address), default=None)
+        return replace(best, token=self.box.open(best.token)) if best and self.box else best
 
 
 # ---- addresses ----
@@ -164,7 +182,7 @@ def _get(host: Host, path: str) -> Any:  # noqa: ANN401 - plain JSON
         with opener.open(request, timeout=20) as answer:
             return json.loads(answer.read(20_000_000))
     except urllib.error.HTTPError as err:
-        raise HostError(f"{host.address} answered {err.code} {err.reason}", err.code) from err
+        raise HostError(host.hide(f"{host.address} answered {err.code} {err.reason}"), err.code) from err
     except (urllib.error.URLError, TimeoutError, OSError) as err:
         raise HostError(f"{host.address} could not be reached: {getattr(err, 'reason', None) or err}") from err
     except ValueError as err:
@@ -191,7 +209,15 @@ def recognise(host: Host) -> Host:
 def try_login(host: Host) -> tuple[bool, str]:
     """Use the token once. Returns whether that was possible and what to say, raises HostError when the host refuses it."""
     if host.kind == "bitbucket":
-        _get(host, "/rest/api/1.0/projects?limit=1")
+        try:
+            _get(host, "/rest/api/1.0/projects?limit=1")
+        except HostError as err:
+            if err.status != _FORBIDDEN:
+                raise
+            return False, (
+                "Saved, but not fully tested. Bitbucket knows this token, but it may not list projects. "
+                "That is normal for a token of one repo or project. The first repo you add will show whether it works."
+            )
         return True, "Bitbucket accepts this token."
     if host.kind == "github":
         base = "" if urlsplit(host.address).hostname != "github.com" else "https://api.github.com"
@@ -219,7 +245,7 @@ def explain(said: str, address: str, host: Host | None) -> str:
     if "could not read username" in low or "authentication failed" in low or "error: 401" in low:
         hint = (
             f"{host.address} did not accept the saved token. It may have expired. Enter a new one."
-            if host
+            if host and host.token
             else f"{where} wants a login. Add a token under Settings, or run: canopy login {where}"
         )
     elif "error: 403" in low:
@@ -231,4 +257,4 @@ def explain(said: str, address: str, host: Host | None) -> str:
     elif "permission denied" in low and "publickey" in low:
         hint = "The host did not accept an SSH key of this machine. Add the key to your account there and to your SSH agent."
     text = f"{hint}\n{said}" if hint else said
-    return text.replace(host.token, "(token)") if host and host.token else text
+    return host.hide(text) if host else text

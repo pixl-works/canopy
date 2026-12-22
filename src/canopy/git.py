@@ -76,17 +76,18 @@ def git(
     return done.stdout.decode("utf-8", "replace")
 
 
-def check_address(address: str) -> str:
+def check_address(address: str, folders: bool = True) -> str:
     """Return a clean address or folder. Refuses anything git could read as an option or a helper program."""
     text = address.strip().strip("\"'")
     folder = Path(text).expanduser()
-    if text and not text.startswith("-") and folder.is_dir():
+    if folders and text and not text.startswith("-") and folder.is_dir():
         return str(folder.resolve())
     if re.match(r"^https?://[^/\s]*:[^/\s]*@", text):
         raise ValueError("Leave the password or token out of the address. Save it with: canopy login, or under Settings.")
     text = re.sub(r"^(https?://)[^/@\s]+@", r"\1", text)  # https://user@host/... is common on Bitbucket
     if not _ADDRESS.match(text) or text.startswith("-"):
-        raise ValueError(f"Not a git address or an existing folder: {address.strip() or '(empty)'}")
+        what = "Not a git address or an existing folder" if folders else "Not a git address"
+        raise ValueError(f"{what}: {address.strip() or '(empty)'}")
     return hosts.clone_address(text)
 
 

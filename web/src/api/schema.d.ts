@@ -21,20 +21,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/hosts": {
+    "/api/keys": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Logins */
-        get: operations["logins_api_hosts_get"];
+        /** Keys */
+        get: operations["keys_api_keys_get"];
         put?: never;
-        /** Login */
-        post: operations["login_api_hosts_post"];
-        /** Logout */
-        delete: operations["logout_api_hosts_delete"];
+        /** Add Key */
+        post: operations["add_key_api_keys_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/keys/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Key */
+        delete: operations["remove_key_api_keys__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Me */
+        get: operations["me_api_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove */
+        delete: operations["remove_api_people_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/admin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Admin */
+        post: operations["set_admin_api_people_admin_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -128,6 +195,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project}/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Logins */
+        get: operations["logins_api_projects__project__hosts_get"];
+        put?: never;
+        /** Login */
+        post: operations["login_api_projects__project__hosts_post"];
+        /** Logout */
+        delete: operations["logout_api_projects__project__hosts_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project}/map": {
         parameters: {
             query?: never;
@@ -156,6 +242,24 @@ export interface paths {
         put?: never;
         /** Parallel */
         post: operations["parallel_api_projects__project__parallel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Members */
+        get: operations["members_api_projects__project__people_get"];
+        put?: never;
+        /** Give */
+        post: operations["give_api_projects__project__people_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -274,6 +378,13 @@ export interface components {
         Address: {
             /** Address */
             address: string;
+        };
+        /** Admin */
+        Admin: {
+            /** Admin */
+            admin: boolean;
+            /** Person */
+            person: string;
         };
         /** Answer */
         Answer: {
@@ -458,6 +569,15 @@ export interface components {
             /** User */
             user: string;
         };
+        /** KeyRow */
+        KeyRow: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Until */
+            until: number;
+        };
         /** LinkedRoute */
         LinkedRoute: {
             /** Callers */
@@ -559,10 +679,50 @@ export interface components {
             /** Symbols */
             symbols: number;
         };
+        /**
+         * Me
+         * @description Who is asking. On your own machine there are no people, and everything is allowed.
+         */
+        Me: {
+            /** Admin */
+            admin: boolean;
+            /** Id */
+            id: string;
+            /** Mail */
+            mail: string;
+            /** Name */
+            name: string;
+            /** Shared */
+            shared: boolean;
+        };
+        /**
+         * Member
+         * @description Somebody who has signed in before, and what they may do in one project.
+         */
+        Member: {
+            /** Admin */
+            admin: boolean;
+            /** Id */
+            id: string;
+            /** Mail */
+            mail: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Seen */
+            seen: string;
+        };
         /** Named */
         Named: {
             /** Name */
             name: string;
+        };
+        /** NewKey */
+        NewKey: {
+            key: components["schemas"]["KeyRow"];
+            /** Secret */
+            secret: string;
         };
         /** NewLogin */
         NewLogin: {
@@ -626,6 +786,8 @@ export interface components {
             key: string;
             /** Name */
             name: string;
+            /** Role */
+            role: string;
             /** Sources */
             sources: components["schemas"]["Source"][];
             /** Version */
@@ -639,6 +801,16 @@ export interface components {
             name: string;
             /** Repos */
             repos: number;
+        };
+        /** Role */
+        Role: {
+            /** Person */
+            person: string;
+            /**
+             * Role
+             * @default
+             */
+            role: string;
         };
         /** Row */
         Row: {
@@ -772,7 +944,7 @@ export interface operations {
             };
         };
     };
-    logins_api_hosts_get: {
+    keys_api_keys_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -787,12 +959,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HostRow"][];
+                    "application/json": components["schemas"]["KeyRow"][];
                 };
             };
         };
     };
-    login_api_hosts_post: {
+    add_key_api_keys_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -801,7 +973,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewLogin"];
+                "application/json": components["schemas"]["Named"];
             };
         };
         responses: {
@@ -811,7 +983,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Login"];
+                    "application/json": components["schemas"]["NewKey"];
                 };
             };
             /** @description Validation Error */
@@ -825,16 +997,100 @@ export interface operations {
             };
         };
     };
-    logout_api_hosts_delete: {
+    remove_key_api_keys__key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    me_api_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    remove_api_people_delete: {
         parameters: {
             query: {
-                address: string;
+                person: string;
             };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_admin_api_people_admin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Admin"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -1102,6 +1358,105 @@ export interface operations {
             };
         };
     };
+    logins_api_projects__project__hosts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_api_projects__project__hosts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLogin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Login"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_api_projects__project__hosts_delete: {
+        parameters: {
+            query: {
+                address: string;
+            };
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     show_map_api_projects__project__map_get: {
         parameters: {
             query?: never;
@@ -1155,6 +1510,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Parallel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    members_api_projects__project__people_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    give_api_projects__project__people_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Role"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Validation Error */

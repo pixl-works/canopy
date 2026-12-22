@@ -19,7 +19,7 @@ from fastapi.encoders import jsonable_encoder
 from rich.console import Console
 from rich.markup import escape
 
-from canopy import __version__, codegraph, git
+from canopy import __version__, access, codegraph, git
 from canopy.server import create_app
 from canopy.service import Canopy
 from canopy.store import Store, home
@@ -64,8 +64,18 @@ def _print_json(body: Any) -> None:  # noqa: ANN401 - any answer
 def serve(
     port: Annotated[int, typer.Option(help="Port on this machine.")] = 7117,
     show: Annotated[bool, typer.Option("--open/--no-open", help="Open the page in the browser.")] = True,
+    shared: Annotated[
+        bool, typer.Option("--shared", help="For many people, with a login. Needs its setup in the environment.")
+    ] = False,
 ) -> None:
-    """Start the page on this machine."""
+    """Start the page on this machine, or for a whole team with --shared."""
+    if shared:
+        settings = access.setup()
+        out.print(f"Canopy {__version__} answers at {escape(settings.url)}, on port {port}.")
+        if not settings.admins:
+            out.print("Nobody is an admin yet. Sign in once, then put the id you see there into CANOPY_ADMINS.")
+        uvicorn.run(create_app(home(), settings), host="0.0.0.0", port=port, log_level="warning")  # noqa: S104 - a container
+        return
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1", port)) == 0:
             raise ValueError(f"Port {port} is already in use. Is Canopy running already? Otherwise try --port {port + 1}.")

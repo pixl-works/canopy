@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -186,7 +187,7 @@ def test_a_private_repo_opens_with_the_token(bitbucket: tuple[str, list[tuple[st
     found = empty.login(page, TOKEN)
     assert (found["tested"], found["host"]["kind"], found["host"]["address"]) == (True, "bitbucket", base)
     assert TOKEN not in json.dumps(empty.logins())
-    git.clone(address, tmp_path / "yes", empty.hosts.of(address))
+    git.clone(address, tmp_path / "yes", empty.hosts_of("shop").of(address))
     assert (tmp_path / "yes/app.py").is_file()
     assert TOKEN not in (tmp_path / "yes/.git/config").read_text()
     assert ("/rest/api/1.0/application-properties", "") in seen, "the first question goes out without the token"
@@ -220,9 +221,9 @@ def test_a_redirect_never_gets_the_token(bitbucket: tuple[str, list[tuple[str, s
 def test_settings_from_outside_stay(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     made = Host(B, TOKEN).env()
-    assert made["GIT_CONFIG_COUNT"] == "4"
+    assert made["GIT_CONFIG_COUNT"] == "5"
     assert "GIT_CONFIG_KEY_0" not in made
-    assert made["GIT_CONFIG_KEY_1"] == f"http.{B}/.extraHeader"
+    assert f"http.{B}/.extraHeader" in made.values()
 
 
 def test_github_wants_a_name_next_to_the_token() -> None:
@@ -234,3 +235,53 @@ def test_an_unreachable_host_is_saved_but_says_so(empty: Canopy) -> None:
     found = empty.login("http://127.0.0.1:9", TOKEN)
     assert not found["tested"]
     assert found["said"].startswith("Saved, but not tested")
+
+
+# ---- found by review ----
+
+
+@pytest.mark.parametrize(
+    "address", ["https://:secret@git.example.com", "https://ann@git.example.com", "https://ann:secret@git.example.com"]
+)
+def test_no_name_or_password_hides_in_a_host(address: str) -> None:
+    with pytest.raises(ValueError, match="without a name or token"):
+        hosts.clean_host(address)
+
+
+def test_two_people_saving_at_once_lose_nothing(tmp_path: Path) -> None:
+    addresses = [f"https://git{n}.example.com" for n in range(24)]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda a: Hosts(tmp_path).save(Host(a, "t")), addresses))
+    assert {h.address for h in Hosts(tmp_path).all()} == set(addresses)
+    assert [p.name for p in tmp_path.iterdir()] == ["hosts.json"]
+
+
+def test_a_token_is_hidden_in_both_forms() -> None:
+    host = Host(B, "very-secret", "github")
+    said = hosts.explain(f"error: 403 {host.token} {host.header()}", B, host)
+    assert "very-secret" not in said
+    assert host.header().split()[1] not in said
+
+
+def test_redirects_stay_off_even_if_the_own_git_config_allows_them(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    config.write_text(f'[http "{B}/"]\n\tfollowRedirects = true\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    said = git.git("config", "--get-urlmatch", "http.followRedirects", f"{B}/scm/shop/api.git", extra=Host(B, "t").env())
+    assert said.strip() == "false"
+
+
+def test_a_token_for_one_repo_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(status: int) -> None:
+        def answer(*_: object) -> None:
+            raise hosts.HostError("no", status)
+
+        monkeypatch.setattr(hosts, "_get", answer)
+
+    refuse(403)
+    tested, said = hosts.try_login(Host(B, "t", "bitbucket"))
+    assert not tested
+    assert "one repo" in said
+    refuse(401)
+    with pytest.raises(hosts.HostError):
+        hosts.try_login(Host(B, "t", "bitbucket"))

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from canopy import ask, decide, git, hosts, review
+from canopy.access import Box
 from canopy.graph import Graph
 from canopy.hosts import Host, HostError, Hosts
 from canopy.reader import read
@@ -17,6 +18,7 @@ from canopy.reader import read
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from canopy.access import Setup
     from canopy.rows import Suggestion
     from canopy.shapes import Answer, ChangeList, FileInfo, HostRow, Login, MapData, MapFile, MapRepo, Parallel
     from canopy.store import Source, Store
@@ -29,23 +31,39 @@ def _row(host: Host) -> HostRow:
 
 
 class Canopy:
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, setup: Setup | None = None) -> None:
         self.store = store
-        self.hosts = Hosts(store.folder)
+        self.setup = setup  # only on a shared Canopy
+        self._box = Box(setup.secret) if setup else None
         self._graphs: dict[str, tuple[str, Graph]] = {}
         self._lock = threading.Lock()
 
     # ---- logins for git hosts ----
 
-    def logins(self) -> list[HostRow]:
-        """Every saved login, without its token."""
-        return [_row(h) for h in self.hosts.all()]
+    def hosts_of(self, project: str) -> Hosts:
+        """On a shared Canopy a token belongs to one project. Otherwise its people could read what the token of another may."""
+        return Hosts(self.store.place(project), self._box) if self.setup else Hosts(self.store.folder)
 
-    def login(self, address: str, token: str, user: str = "", ca: str = "") -> Login:
+    def _known_host(self, address: str) -> None:
+        """A shared Canopy only talks to the git hosts in its setup, so nobody can point it at other places on the network."""
+        if self.setup is None:
+            return
+        if not any(address == h or address.startswith(h + ("/" if "://" in h else ":")) for h in self.setup.git_hosts):
+            known = ", ".join(self.setup.git_hosts) or "none. Whoever runs this Canopy sets them with CANOPY_GIT_HOSTS"
+            raise ValueError(f"This Canopy does not talk to that host. Allowed: {known}.")
+
+    def logins(self, project: str = "") -> list[HostRow]:
+        """Every saved login, without its token."""
+        return [_row(h) for h in self.hosts_of(project).all()]
+
+    def login(self, address: str, token: str, user: str = "", ca: str = "", project: str = "") -> Login:
         """Try a token and save it. A token the host refuses is not saved. A host nobody can ask right now is."""
         secret = token.strip()
         if not secret or not secret.isprintable() or " " in secret:
             raise ValueError("This does not look like a token. Paste it without spaces or line breaks.")
+        self._known_host(hosts.clean_host(address))
+        if ca and self.setup:
+            raise ValueError("On a shared Canopy, whoever runs it sets the certificate, with SSL_CERT_FILE and GIT_SSL_CAINFO.")
         if ca and not Path(ca).expanduser().is_file():
             raise ValueError(f"There is no certificate file at {ca}.")
         file = str(Path(ca).expanduser().resolve()) if ca else ""
@@ -56,22 +74,23 @@ class Canopy:
             if err.status in (401, 403):
                 raise ValueError(f"The host refused this token, so it was not saved.\n{err}") from err
             tested, said = False, f"Saved, but not tested. {err}"
-        self.hosts.save(host)
+        self.hosts_of(project).save(host)
         return {"host": _row(host), "tested": tested, "said": said}
 
-    def logout(self, address: str) -> None:
-        self.hosts.remove(hosts.clean_host(address))
+    def logout(self, address: str, project: str = "") -> None:
+        self.hosts_of(project).remove(hosts.clean_host(address))
 
     # ---- reading repos ----
 
     def add(self, project: str, address: str) -> list[Source]:
         """Add a git address, a repo folder, every repo below a folder, or every repo of a Bitbucket project."""
-        clean = git.check_address(address)
+        clean = git.check_address(address, folders=self.setup is None)
+        self._known_host(clean)
         whole = hosts.project_of(clean)
         if whole:
             return self._add_whole(project, *whole)
         folder = Path(clean)
-        if not folder.is_dir() or (folder / ".git").exists():
+        if self.setup or not folder.is_dir() or (folder / ".git").exists():
             return [self.store.add_source(project, git.name_of(clean), clean)]
         found = git.find_repos(folder)
         if not found:
@@ -79,7 +98,7 @@ class Canopy:
         return [self.store.add_source(project, path.name, str(path)) for path in found]
 
     def _add_whole(self, project: str, base: str, owner: str) -> list[Source]:
-        known = self.hosts.of(base)
+        known = self.hosts_of(project).of(base)
         host = replace(known, address=base) if known else Host(base, "", "bitbucket")
         try:
             found = hosts.repos_of(host, owner)
@@ -89,6 +108,11 @@ class Canopy:
         if not found:
             raise ValueError(f"{owner} has no repos that this login may read.")
         return [self.store.add_source(project, git.name_of(a), a) for a in found]
+
+    def _host_for(self, project: str, address: str) -> Host | None:
+        """The login for an address. A shared Canopy follows no redirects, not even without a login."""
+        found = self.hosts_of(project).of(address)
+        return found or (Host("/".join(address.split("/")[:3]), "") if self.setup and address.startswith("http") else None)
 
     def read(self, project: str, key: str) -> Source:
         """Read one repo. Never raises: the state and the raw error end up in the source."""
@@ -100,7 +124,7 @@ class Canopy:
 
         try:
             say("Starting")
-            bundle = read(source.name, source.address, self.store.folder, say, self.hosts.of(source.address))
+            bundle = read(source.name, source.address, self.store.folder, say, self._host_for(project, source.address))
             self.store.save_bundle(project, key, bundle)
             source.state, source.note, source.read_at = "ready", " ".join(bundle.notes), bundle.read_at
         except Exception as err:  # noqa: BLE001 - runs in the background, so nothing else would show it

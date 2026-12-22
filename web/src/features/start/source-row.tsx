@@ -6,7 +6,7 @@ import { IconButton } from '@/ui/icon-button'
 
 const WORDS: Record<string, string> = { waiting: 'Waiting', reading: 'Reading', ready: 'Ready', failed: 'Failed' }
 
-export function SourceRow({ project, source }: { project: string; source: Source }) {
+export function SourceRow({ project, source, manage }: { project: string; source: Source; manage: boolean }) {
   const read = useReadRepo(project)
   const remove = useRemoveRepo(project)
   const busy = source.state === 'waiting' || source.state === 'reading'
@@ -26,20 +26,24 @@ export function SourceRow({ project, source }: { project: string; source: Source
               : ''}
         </span>
       </div>
-      <IconButton
-        icon={RefreshCw}
-        label={`Read ${source.name} again`}
-        disabled={busy}
-        className={busy ? 'iconbtn animate-pulse' : 'iconbtn'}
-        onClick={() => read.mutate(source.key)}
-      />
-      <IconButton
-        icon={Trash2}
-        label={`Remove ${source.name} from this project`}
-        onClick={() => {
-          if (confirm(`Remove ${source.name} from this project? The repo itself stays as it is.`)) remove.mutate(source.key)
-        }}
-      />
+      {manage && (
+        <>
+          <IconButton
+            icon={RefreshCw}
+            label={`Read ${source.name} again`}
+            disabled={busy}
+            className={busy ? 'iconbtn animate-pulse' : 'iconbtn'}
+            onClick={() => read.mutate(source.key)}
+          />
+          <IconButton
+            icon={Trash2}
+            label={`Remove ${source.name} from this project`}
+            onClick={() => {
+              if (confirm(`Remove ${source.name} from this project? The repo itself stays as it is.`)) remove.mutate(source.key)
+            }}
+          />
+        </>
+      )}
     </li>
   )
 }

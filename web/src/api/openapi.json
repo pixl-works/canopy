@@ -64,6 +64,26 @@
         "title": "Address",
         "type": "object"
       },
+      "Admin": {
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "person": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Person",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "admin"
+        ],
+        "title": "Admin",
+        "type": "object"
+      },
       "Answer": {
         "properties": {
           "groups": {
@@ -537,6 +557,29 @@
         "title": "HostRow",
         "type": "object"
       },
+      "KeyRow": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "until"
+        ],
+        "title": "KeyRow",
+        "type": "object"
+      },
       "LinkedRoute": {
         "properties": {
           "callers": {
@@ -804,6 +847,79 @@
         "title": "MapRepo",
         "type": "object"
       },
+      "Me": {
+        "description": "Who is asking. On your own machine there are no people, and everything is allowed.",
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mail": {
+            "title": "Mail",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shared",
+          "id",
+          "name",
+          "mail",
+          "admin"
+        ],
+        "title": "Me",
+        "type": "object"
+      },
+      "Member": {
+        "description": "Somebody who has signed in before, and what they may do in one project.",
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mail": {
+            "title": "Mail",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mail",
+          "admin",
+          "role",
+          "seen"
+        ],
+        "title": "Member",
+        "type": "object"
+      },
       "Named": {
         "properties": {
           "name": {
@@ -817,6 +933,23 @@
           "name"
         ],
         "title": "Named",
+        "type": "object"
+      },
+      "NewKey": {
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/KeyRow"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "secret"
+        ],
+        "title": "NewKey",
         "type": "object"
       },
       "NewLogin": {
@@ -973,6 +1106,10 @@
             "title": "Name",
             "type": "string"
           },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/Source"
@@ -990,6 +1127,7 @@
           "name",
           "version",
           "sources",
+          "role",
           "hotspots"
         ],
         "title": "Project",
@@ -1016,6 +1154,27 @@
           "repos"
         ],
         "title": "ProjectRow",
+        "type": "object"
+      },
+      "Role": {
+        "properties": {
+          "person": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Person",
+            "type": "string"
+          },
+          "role": {
+            "default": "",
+            "maxLength": 20,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person"
+        ],
+        "title": "Role",
         "type": "object"
       },
       "Row": {
@@ -1279,16 +1438,74 @@
         "summary": "Health"
       }
     },
-    "/api/hosts": {
+    "/api/keys": {
+      "get": {
+        "operationId": "keys_api_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KeyRow"
+                  },
+                  "title": "Response Keys Api Keys Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Keys"
+      },
+      "post": {
+        "operationId": "add_key_api_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Named"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewKey"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Key"
+      }
+    },
+    "/api/keys/{key}": {
       "delete": {
-        "operationId": "logout_api_hosts_delete",
+        "operationId": "remove_key_api_keys__key__delete",
         "parameters": [
           {
-            "in": "query",
-            "name": "address",
+            "in": "path",
+            "name": "key",
             "required": true,
             "schema": {
-              "title": "Address",
+              "title": "Key",
               "type": "string"
             }
           }
@@ -1315,46 +1532,47 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Logout"
-      },
+        "summary": "Remove Key"
+      }
+    },
+    "/api/me": {
       "get": {
-        "operationId": "logins_api_hosts_get",
+        "operationId": "me_api_me_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/HostRow"
-                  },
-                  "title": "Response Logins Api Hosts Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/Me"
                 }
               }
             },
             "description": "Successful Response"
           }
         },
-        "summary": "Logins"
-      },
-      "post": {
-        "operationId": "login_api_hosts_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewLogin"
-              }
+        "summary": "Me"
+      }
+    },
+    "/api/people": {
+      "delete": {
+        "operationId": "remove_api_people_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "person",
+            "required": true,
+            "schema": {
+              "title": "Person",
+              "type": "string"
             }
-          },
-          "required": true
-        },
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Login"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             },
@@ -1371,7 +1589,45 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Login"
+        "summary": "Remove"
+      }
+    },
+    "/api/people/admin": {
+      "post": {
+        "operationId": "set_admin_api_people_admin_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Admin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Admin"
       }
     },
     "/api/projects": {
@@ -1690,6 +1946,142 @@
         "summary": "Show File"
       }
     },
+    "/api/projects/{project}/hosts": {
+      "delete": {
+        "operationId": "logout_api_projects__project__hosts_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "title": "Address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout"
+      },
+      "get": {
+        "operationId": "logins_api_projects__project__hosts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HostRow"
+                  },
+                  "title": "Response Logins Api Projects  Project  Hosts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logins"
+      },
+      "post": {
+        "operationId": "login_api_projects__project__hosts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Login"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login"
+      }
+    },
     "/api/projects/{project}/map": {
       "get": {
         "operationId": "show_map_api_projects__project__map_get",
@@ -1776,6 +2168,96 @@
           }
         },
         "summary": "Parallel"
+      }
+    },
+    "/api/projects/{project}/people": {
+      "get": {
+        "operationId": "members_api_projects__project__people_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Member"
+                  },
+                  "title": "Response Members Api Projects  Project  People Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Members"
+      },
+      "post": {
+        "operationId": "give_api_projects__project__people_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Role"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give"
       }
     },
     "/api/projects/{project}/read": {

@@ -15,6 +15,12 @@ async function words(response: Response) {
   return `The server answered ${response.status} ${response.statusText}`.trim()
 }
 
+/** Leaving is not part of the API: the server answers with a redirect, not with data. */
+export async function signOut() {
+  const response = await fetch('/logout', { method: 'POST', redirect: 'manual' })
+  if (response.type !== 'opaqueredirect' && !response.ok) throw new ApiError(response.status, await words(response))
+}
+
 export async function api<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown): Promise<T> {
   let response: Response
   try {

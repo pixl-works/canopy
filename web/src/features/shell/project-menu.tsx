@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ChevronDown } from 'lucide-react'
-import { projectsQuery } from '@/api/queries'
+import { meQuery, projectsQuery } from '@/api/queries'
 import { type Project } from '@/api/types'
 import { count } from '@/lib/words'
 
 /** Uses the browser's own popover: it closes on Escape and on a click elsewhere, and is never cut off. */
 export function ProjectMenu({ project }: { project: Project }) {
   const { data = [] } = useQuery(projectsQuery)
+  const { data: me } = useQuery(meQuery)
   const close = () => document.getElementById('projects')?.hidePopover()
   return (
     <>
@@ -37,15 +38,17 @@ export function ProjectMenu({ project }: { project: Project }) {
             <span className="text-muted text-sm">{count(row.repos, 'repo')}</span>
           </Link>
         ))}
-        <Link
-          to="/p/$project/settings"
-          params={{ project: project.key }}
-          hash="projects-section"
-          onClick={close}
-          className="hover:bg-act-soft text-act flex min-h-11 items-center rounded-[9px] px-3 font-bold"
-        >
-          New project
-        </Link>
+        {me?.admin && (
+          <Link
+            to="/p/$project/settings"
+            params={{ project: project.key }}
+            hash="projects-section"
+            onClick={close}
+            className="hover:bg-act-soft text-act flex min-h-11 items-center rounded-[9px] px-3 font-bold"
+          >
+            New project
+          </Link>
+        )}
       </div>
     </>
   )

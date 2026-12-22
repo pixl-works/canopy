@@ -1,13 +1,17 @@
 import { keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
+import { api, signOut } from './client'
 import {
   type Answer,
   type ChangeList,
   type FileInfo,
   type Health,
   type HostRow,
+  type KeyRow,
   type Login,
   type MapData,
+  type Me,
+  type Member,
+  type NewKey,
   type Parallel,
   type Project,
   type ProjectRow,
@@ -19,8 +23,14 @@ const at = (project: string) => `/projects/${encodeURIComponent(project)}`
 export const busy = (sources: Source[]) => sources.some((s) => s.state === 'waiting' || s.state === 'reading')
 
 export const healthQuery = queryOptions({ queryKey: ['health'], queryFn: () => api<Health>('/health') })
-export const hostsQuery = queryOptions({ queryKey: ['hosts'], queryFn: () => api<HostRow[]>('/hosts') })
 export const projectsQuery = queryOptions({ queryKey: ['projects'], queryFn: () => api<ProjectRow[]>('/projects') })
+
+export const meQuery = queryOptions({ queryKey: ['me'], queryFn: () => api<Me>('/me'), staleTime: 60_000, retry: false })
+export const keysQuery = queryOptions({ queryKey: ['keys'], queryFn: () => api<KeyRow[]>('/keys') })
+export const hostsQuery = (project: string) =>
+  queryOptions({ queryKey: ['hosts', project], queryFn: () => api<HostRow[]>(`${at(project)}/hosts`) })
+export const membersQuery = (project: string) =>
+  queryOptions({ queryKey: ['people', project], queryFn: () => api<Member[]>(`${at(project)}/people`) })
 
 /** Asks often while repos are being read, and rarely otherwise. */
 export const projectQuery = (project: string) =>
@@ -100,16 +110,46 @@ export interface NewLogin {
   ca: string
 }
 
-export const useLogin = () =>
+export const useLogin = (project: string) =>
   useSend(
-    (body: NewLogin) => api<Login>('/hosts', 'POST', body),
+    (body: NewLogin) => api<Login>(`${at(project)}/hosts`, 'POST', body),
     () => [['hosts']],
   )
-export const useLogout = () =>
+export const useLogout = (project: string) =>
   useSend(
-    (address: string) => api(`/hosts?address=${encodeURIComponent(address)}`, 'DELETE'),
+    (address: string) => api(`${at(project)}/hosts?address=${encodeURIComponent(address)}`, 'DELETE'),
     () => [['hosts']],
   )
+
+export const useGiveRole = (project: string) =>
+  useSend(
+    (body: { person: string; role: string }) => api(`${at(project)}/people`, 'POST', body),
+    () => [['people'], ['project', project], ['projects']],
+  )
+export const useSetAdmin = (project: string) =>
+  useSend(
+    (body: { person: string; admin: boolean }) => api('/people/admin', 'POST', body),
+    () => [['people', project]],
+  )
+export const useRemovePerson = (project: string) =>
+  useSend(
+    (person: string) => api(`/people?person=${encodeURIComponent(person)}`, 'DELETE'),
+    () => [['people', project]],
+  )
+
+export const useAddKey = () =>
+  useSend(
+    (name: string) => api<NewKey>('/keys', 'POST', { name }),
+    () => [['keys']],
+  )
+export const useRemoveKey = () =>
+  useSend(
+    (key: string) => api(`/keys/${encodeURIComponent(key)}`, 'DELETE'),
+    () => [['keys']],
+  )
+
+/** Starts the page afresh, so nothing of this person stays in the memory of the browser tab. */
+export const useSignOut = () => useMutation({ mutationFn: signOut, onSuccess: () => location.assign('/') })
 
 export const useAddProject = () =>
   useSend(

@@ -32,6 +32,7 @@ class Project(TypedDict):
     name: str
     version: str
     sources: list[Source]
+    role: str  # look | manage | admin
     hotspots: list[str]
 
 
@@ -148,3 +149,35 @@ class Login(TypedDict):
     host: HostRow
     tested: bool
     said: str
+
+
+class Me(TypedDict):
+    """Who is asking. On your own machine there are no people, and everything is allowed."""
+
+    shared: bool
+    id: str
+    name: str
+    mail: str
+    admin: bool
+
+
+class Member(TypedDict):
+    """Somebody who has signed in before, and what they may do in one project."""
+
+    id: str
+    name: str
+    mail: str
+    admin: bool
+    role: str  # empty: the project does not exist for this person
+    seen: str
+
+
+class KeyRow(TypedDict):
+    id: str
+    name: str
+    until: float
+
+
+class NewKey(TypedDict):
+    key: KeyRow
+    secret: str

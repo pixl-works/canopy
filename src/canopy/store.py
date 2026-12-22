@@ -55,6 +55,11 @@ def _write(path: Path, raw: bytes) -> None:
         raise
 
 
+def write_private(path: Path, raw: bytes) -> None:
+    """For files with secrets or people in them. A temporary file is only readable by its owner from the start."""
+    _write(path, raw)
+
+
 def _json(body: dict[str, Any]) -> bytes:
     return json.dumps(body, indent=2, ensure_ascii=False).encode()
 
@@ -65,7 +70,7 @@ class Store:
 
     # ---- projects ----
 
-    def _place(self, project: str) -> Path:
+    def place(self, project: str) -> Path:
         path = self.folder / "projects" / project
         if not _KEY.match(project) or not (path / "project.json").is_file():
             raise KeyError(f"There is no project called {project}.")
@@ -84,23 +89,23 @@ class Store:
         return key
 
     def remove_project(self, project: str) -> None:
-        shutil.rmtree(self._place(project))
+        shutil.rmtree(self.place(project))
 
     def options(self, project: str) -> dict[str, Any]:
-        return _read(self._place(project) / "project.json")
+        return _read(self.place(project) / "project.json")
 
     def set_options(self, project: str, **changed: Any) -> dict[str, Any]:  # noqa: ANN401 - plain JSON values
         body = {**self.options(project), **changed}
-        _write(self._place(project) / "project.json", _json(body))
+        _write(self.place(project) / "project.json", _json(body))
         return body
 
     # ---- repos ----
 
     def sources(self, project: str) -> list[Source]:
-        return [Source(**_read(path)) for path in sorted(self._place(project).glob("*/source.json"))]
+        return [Source(**_read(path)) for path in sorted(self.place(project).glob("*/source.json"))]
 
     def source(self, project: str, key: str) -> Source:
-        path = self._place(project) / key / "source.json"
+        path = self.place(project) / key / "source.json"
         if not _KEY.match(key) or not path.is_file():
             raise KeyError(f"There is no repo called {key} in this project.")
         return Source(**_read(path))
@@ -119,22 +124,22 @@ class Store:
         return source
 
     def save_source(self, project: str, source: Source) -> None:
-        _write(self._place(project) / key_of(source.key) / "source.json", _json(asdict(source)))
+        _write(self.place(project) / key_of(source.key) / "source.json", _json(asdict(source)))
 
     def remove_source(self, project: str, key: str) -> None:
         self.source(project, key)
-        shutil.rmtree(self._place(project) / key)
+        shutil.rmtree(self.place(project) / key)
 
     # ---- indexes ----
 
     def save_bundle(self, project: str, key: str, bundle: Bundle) -> None:
         self.source(project, key)
-        _write(self._place(project) / key / "bundle.gz", bundle.dump())
+        _write(self.place(project) / key / "bundle.gz", bundle.dump())
 
     def bundles(self, project: str) -> list[Bundle]:
-        return [Bundle.load(path.read_bytes()) for path in sorted(self._place(project).glob("*/bundle.gz"))]
+        return [Bundle.load(path.read_bytes()) for path in sorted(self.place(project).glob("*/bundle.gz"))]
 
     def stamp(self, project: str) -> tuple[tuple[str, int], ...]:
         """Changes whenever an index was added, replaced or removed. The page uses it to know when to load again."""
-        found = sorted(self._place(project).glob("*/bundle.gz"))
+        found = sorted(self.place(project).glob("*/bundle.gz"))
         return tuple((path.parent.name, path.stat().st_mtime_ns) for path in found)
