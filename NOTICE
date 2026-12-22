@@ -1,0 +1,6 @@
+canopy
+Copyright 2026 Pixl Works
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The page inside the package holds code and a font from other projects, see THIRD_PARTY_LICENSES.txt.
+CodeGraph (MIT) is not included. Canopy fetches it from npm on first use.

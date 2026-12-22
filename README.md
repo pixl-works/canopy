@@ -1,138 +1,111 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/pixl-works/canopy/main/docs/assets/banner.svg" alt="canopy: two pixel-art trees with joined crowns, the wordmark, and a small card with the question what breaks if I change GET /articles/{slug}, answered with 4 places in 2 repos." width="100%">
+</p>
+
 # Canopy
 
-A map of your code across many repos, on your own machine.
+**Your repos call each other. Canopy draws the map.**
 
-Canopy reads your repos, joins them where one calls a route or uses a package of another, and answers three kinds of questions:
+You change a route in one repo, and the code that breaks lives in another one. Canopy reads your repos on your own
+machine and joins them where one calls a route or uses a package of another. Then you can ask who uses something, how
+two apps hang together, or which pieces of work can run side by side.
 
-- **Explore.** How do these apps hang together? What does everything lean on? Has somebody already solved this?
-- **Decide.** Which pieces of work can run side by side, and which need an order?
-- **Check.** What can this change reach, in this repo and in the others? Which open changes touch the same thing?
-
-Everything runs locally. There is no account, no database and no model, and nothing is sent anywhere.
-
-## Start
-
-You need git, [uv](https://docs.astral.sh/uv/) (or pipx) and Node.js 22 or newer. The code parser runs on Node.js. Canopy fetches it once (about 300 MB).
-
-```sh
-uv tool install ./canopy_codegraph-0.2.3-py3-none-any.whl
-canopy doctor                  # checks the machine and fetches the parser
-canopy add ~/code/shop-api ~/code/shop-web
-canopy serve                   # opens http://localhost:7117
+```text
+$ canopy ask "what breaks if I change GET /articles/{slug}?"
+Changing GET /articles/{} can reach 4 places
+3 in angular-realworld-example-app, 1 in react-redux-realworld-example-app. 1 test file covers it.
+  direct   get  angular-realworld-example-app/src/app/features/article/services/articles.service.ts:27  through GET /articles/{}
+  direct   get  react-redux-realworld-example-app/src/agent.js:61  through GET /articles/{}
+  2 steps  ngOnInit  angular-realworld-example-app/src/app/features/article/pages/editor/editor.component.ts:43
+  2 steps  ngOnInit  angular-realworld-example-app/src/app/features/article/pages/article/article.component.ts:68
 ```
 
-`canopy add` takes a git address, a repo folder, or a folder full of repos. Git addresses use the login git already has on your machine.
+[![ci](https://github.com/pixl-works/canopy/actions/workflows/ci.yml/badge.svg)](https://github.com/pixl-works/canopy/actions/workflows/ci.yml)
 
-No repos at hand? `canopy demo` reads three small public ones.
+> v0.2.4, early · [Apache-2.0](https://github.com/pixl-works/canopy/blob/main/LICENSE) · Linux, macOS and Windows
 
-Most repos take a few seconds. A very large one needs patience and memory: Apache Kafka took two minutes and 5.5 GB while reading, and answers in milliseconds afterwards.
+The same question on the page, which `canopy serve` opens in your browser:
 
-## Ask
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pixl-works/canopy/main/docs/assets/page-dark.png">
+    <img src="https://raw.githubusercontent.com/pixl-works/canopy/main/docs/assets/page-light.png" alt="The Canopy page: three repos as circles of dots, and red lines from one Java file to the Angular and React files that call its route." width="100%">
+  </picture>
+</p>
 
-In the page or in the terminal:
+## Quickstart
 
-```sh
-canopy ask "what breaks if I change GET /api/users/{id}?"
-canopy ask "how does shop-web connect to shop-api?"
-canopy ask "which routes does nobody call?"
-canopy impact src/store.py:40
-canopy parallel "login=src/login.py" "profile=ProfilePage" "export=GET /api/export"
-canopy changes
+You need git, [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer.
+
+```bash
+uv tool install https://github.com/pixl-works/canopy/releases/download/v0.2.4/canopy_codegraph-0.2.4-py3-none-any.whl
+canopy doctor     # checks the machine and fetches the code parser once (about 300 MB)
+canopy demo       # reads three small public repos that share one API
+canopy serve      # opens http://localhost:7117
 ```
 
-Add `--json` to any of them for scripts.
+Your own repos go in with `canopy add ~/code/shop-api ~/code/shop-web`. It takes folders and git addresses.
 
-## Use it from a coding agent
+Coding agents can ask too, over MCP. For Claude Code:
 
-`canopy mcp` answers agents over [MCP](https://modelcontextprotocol.io). The agent starts it by itself; the page does not have to run. Read your repos with `canopy add` first, from the folders the agent works in.
-
-```sh
-claude mcp add canopy -- canopy mcp      # Claude Code
-codex mcp add canopy -- canopy mcp       # Codex
+```bash
+claude mcp add canopy -- canopy mcp
 ```
 
-For VS Code with Copilot, put this in `.vscode/mcp.json`:
+Canopy answers from your machine, but an agent passes those answers on to its model: names, paths and single lines of code.
 
-```json
-{"servers": {"canopy": {"command": "canopy", "args": ["mcp"]}}}
+## How it works
+
+```mermaid
+flowchart TD
+    A["your repos<br/>folders or git addresses"] --> B["read a temporary copy<br/>CodeGraph parses it"]
+    B --> C["find routes served, routes called,<br/>packages, open branches"]
+    C --> D[("one small file per repo<br/>names, paths and links, no code")]
+    D --> E["join repos where a call<br/>lands on a route or package"]
+    E --> F["page"]
+    E --> G["command line"]
+    E --> H["coding agents (MCP)"]
+
+    classDef repo fill:#312e81,stroke:#a5b4fc,color:#f5f3ff
+    classDef ours fill:#134e4a,stroke:#6fb0a6,color:#f0fdf9
+    classDef file fill:#831843,stroke:#f472b6,color:#ffffff
+    class A,F,G,H repo
+    class B,C,E ours
+    class D file
+    linkStyle default stroke:#a78bfa,stroke-width:2px
 ```
 
-There are three tools, and all of them only read: `ask`, `parallel` and `changes`. An answer lists files, line ranges and the calling lines, usually in less than 2,000 characters. It also says what a text search finds beyond the map, and which files were edited since the map was read. Run `canopy read` after larger changes.
+- Repos are joined only through something they declare. Two functions with the same name are never enough.
+- There is no account, no database and no model, and Canopy sends your code nowhere. It never runs code from your repos.
+- It shows links and leaves the verdict to you. A missing link does not mean a change is safe, and a route that
+  "nobody calls" can still have a caller the map missed.
 
-Canopy itself sends nothing anywhere. But an agent passes what it reads to its model, and that now includes these answers: names, paths and single lines of code.
+Routes are read from FastAPI, Flask, Starlette, Express, Fastify, NestJS, Spring, JAX-RS and OpenAPI files.
+The [guide](https://github.com/pixl-works/canopy/blob/main/docs/guide.md#what-it-reads) lists every language and what Canopy cannot see.
 
-### Does it save tokens?
+## Does it save tokens?
 
-For questions about the code: in 9 of 14. For whole coding tasks: no, not in our test.
+It does when an agent has a question about the code. For whole bug fixes it did not. We measured both with Claude Code,
+compared with the same agent without Canopy:
 
-**Questions.** We gave Claude Code the same 14 questions with and without Canopy, five times each (140 runs, Claude Sonnet 5.5, December 2026). Both sides kept their normal search tools, and the right answers were written down beforehand without Canopy. Sums of the medians:
-
-| Questions | Tokens | Cost | Time | Tool calls |
+| | Runs | Tokens | Cost | Time |
 |---|---|---|---|---|
-| 9 used while building this | −22% | −29% | −21% | −29% |
-| 5 fresh ones, never tried before | −11% | −14% | +1% | −14% |
-| All 14 | −19% | −24% | −15% | −25% |
+| 14 questions about code | 140 | **−19%** | **−24%** | −15% |
+| of these, 5 we had never tuned on | 50 | −11% | −14% | +1% |
+| 18 real Django bugs, Canopy connected | 114 | +15% | +15% | +5% |
 
-- It helps most with callers of a common name and with questions across repos: up to 64% fewer tokens.
-- It does not help when one text search is enough, such as a unique name or a message. There it costs about 4% more, because the agent carries the tool descriptions.
-- The worst two took 24% and 40% more. In the second one the map had missed a call and the answer hid it. That is fixed since; the table shows the runs from before the fix.
-- We looked for the names each answer had to contain, and both sides had almost all (255 of 255 with Canopy, 252 without). Extra or wrong claims were not counted, so this is about effort and says nothing about better answers.
+On the bugs the agent never asked Canopy by itself, and it solved as many without it (29 of 57 against 28 of 57). So
+connect it for questions like "who uses this, in all our repos?". The
+[guide](https://github.com/pixl-works/canopy/blob/main/docs/guide.md#does-it-save-tokens) has the method, the cases where it costs more, and the scripts to repeat it.
 
-**Whole coding tasks.** We took 18 real Django bugs by a fixed rule: the newest fixes, and the newest ones that touch at least three files. The agent got the public ticket and the code from before the fix. The tests that came with the real fix decided, and the agent never saw them. At least three runs for each way, 171 in total. Sums of the medians, compared with no Canopy:
+## Why not text search, or CodeGraph alone?
 
-| | Solved | Asked Canopy | Tokens | Cost | Time |
-|---|---|---|---|---|---|
-| Without Canopy | 29 of 57 | | | | |
-| Canopy connected | 28 of 57 | in 0 of 57 runs | +15% | +15% | +5% |
-| Connected, and the project instructions say to ask it first | 28 of 57 | in 18 of 57 runs | +20% | +9% | +5% |
+For a name that exists once, text search is enough. [CodeGraph](https://github.com/colbymchenry/codegraph) does the
+parsing inside Canopy. Canopy adds the joined routes between repos, the check for which work can run side by side, and
+the page. If you have a single repo and only want to feed an agent, try CodeGraph by itself first.
 
-- Runs of the same task differ a lot, so read this as "no gain" and not as an exact loss.
-- A ticket often names the place already, Django is a single repo, and the model knows it well. Tasks across several private repos may turn out differently. We have not measured that.
-- So connect it for questions such as "who uses this, in all our repos?", and do not expect cheaper bug fixes.
+## More
 
-Three of the questions were about private repos and are not published. `bench/agent_race.py` repeats the first test with your own repos and questions, `bench/coding_setup.py` and `bench/coding_race.py` the second one. They cost real money, about 5 cents per run here.
-
-## What it reads
-
-| | Functions, types and their links | Routes it serves | Routes it calls |
-|---|---|---|---|
-| Python | yes | FastAPI, Flask, Starlette | requests, httpx and similar clients |
-| TypeScript, JavaScript | yes | Express, Fastify, NestJS | fetch, axios and similar clients |
-| Java, Kotlin | yes | Spring, JAX-RS | RestTemplate, WebClient, Feign |
-| Others, such as Scala, Go or C# | what [CodeGraph](https://github.com/colbymchenry/codegraph) supports | from an OpenAPI file | |
-
-Two repos are only joined through something they both declare: a route or a package. Similar names are never enough.
-
-## What it cannot see
-
-- Shared databases, queues, settings and anything decided at run time.
-- Calls whose address is put together in a way the reader does not follow. Links it is unsure about are marked.
-- "No link found" means exactly that. It does not mean safe.
-- The open changes list is sorted by size and shows facts. It does not predict bugs. We tested that on 3,849 commits of a large public project, and the map did not beat sorting by size, so Canopy does not claim it. `bench/risk_replay.py` repeats the test.
-
-## What it keeps
-
-One folder, `~/.canopy` (or `CANOPY_HOME`), with one compressed file per repo: names, paths, line numbers, links and branch titles. No source code. Canopy works on its own temporary copy and deletes it after reading. It never writes to your repos and never runs their code or git hooks.
-
-The page only answers requests from the same machine. There is no login yet, so do not put it on a shared server.
-
-## Settings
-
-| Variable | Meaning |
-|---|---|
-| `CANOPY_HOME` | Where the data lives. Default: `~/.canopy` |
-| `CANOPY_CODEGRAPH` | Path of a CodeGraph 1.6.7 command, if npm cannot fetch it |
-
-npm uses its own settings, so a company registry or proxy in `.npmrc` works here too.
-
-## Work on it
-
-```sh
-uv sync
-uv run pytest
-./scripts/build.sh             # checks and builds the page, then the package
-```
-
-For the page, run `canopy serve --no-open` and `pnpm dev` in `web/`.
-
-Apache-2.0. Canopy uses CodeGraph (MIT) as its parser and the Atkinson Hyperlegible font (OFL).
+- [Guide](https://github.com/pixl-works/canopy/blob/main/docs/guide.md): all commands, agent setup, measurements, limits, settings and development.
+- [Design](https://github.com/pixl-works/canopy/blob/main/docs/design.md): how it is built, what is not proven, and what comes next.
+- Bugs and questions: [GitHub issues](https://github.com/pixl-works/canopy/issues).

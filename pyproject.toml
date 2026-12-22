@@ -1,13 +1,17 @@
 [project]
 name = "canopy-codegraph"
-version = "0.2.3"
+version = "0.2.4"
 description = "A self-hosted map of code across many repos: how apps hang together, what can be changed in parallel, what a change can break."
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"]
 requires-python = ">=3.11"
 authors = [{ name = "Pixl Works" }]
 dependencies = ["fastapi>=0.115", "mcp>=2.4", "pyyaml>=6.0", "rich>=13", "typer>=0.15", "typing-extensions>=4.12", "uvicorn>=0.30"]
+
+[project.urls]
+Homepage = "https://github.com/pixl-works/canopy"
+Issues = "https://github.com/pixl-works/canopy/issues"
 
 [project.scripts]
 canopy = "canopy.cli:main"
