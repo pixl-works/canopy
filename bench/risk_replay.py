@@ -93,7 +93,7 @@ def found(rows: list[tuple[bool, int, int, int, int, int]], key, share: float) -
 def main() -> None:
     repo = Path(sys.argv[1]) / "django"
     if not repo.is_dir():
-        subprocess.run([git.GIT, "clone", "-q", "--no-checkout", URL, str(repo)], check=True)  # noqa: S603
+        subprocess.run([git.GIT, "clone", "-q", "--no-checkout", URL, str(repo)], check=True)
     rows = replay(repo)
     print(f"{len(rows)} commits, {sum(r[0] for r in rows)} later blamed for a regression")
     ways = {

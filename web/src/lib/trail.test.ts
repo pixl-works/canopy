@@ -14,6 +14,7 @@ const hit = (id: number, via: number): HitRow => ({
   test: false,
   steps: 1,
   route: '',
+  sure: true,
 })
 
 it('walks from the change to the hit, and stops when hits point at each other', () => {

@@ -150,6 +150,18 @@ _WAYS = (
     ),
     re.compile(r"^(?:from\s+)?(\S+)\s*(?:->|→|=>|\bto\b)\s*(\S+?)[?.!]*$", re.I),
 )
+_VERBS = r"(?:call|use|depend on|rely on|need|import|lean on|talk to|go through|invoke)"
+_OUT = (
+    re.compile(
+        rf"\b(?:what|who|which\b.*?|where)\s+(?:does|do|can|will)\s+(.+?)\s+(?:directly\s+|itself\s+)?{_VERBS}[?.!]*$", re.I
+    ),
+    re.compile(
+        r"\b(?:what|which\b.*?|everything)\s+(?:(?:is|are|gets?)\s+)?(?:directly\s+)?(?:called|used|needed|invoked)\s+(?:by|from|in|inside)\s+(.+?)[?.!]*$",
+        re.I,
+    ),
+    re.compile(r"\b(?:dependenc(?:y|ies)|callees|outgoing calls)\s+(?:of|from|for)\s+(.+?)[?.!]*$", re.I),
+    re.compile(rf"\b(?:everything|all|functions|things)\s+(?:that\s+)?(\S+)\s+{_VERBS}s?[?.!]*$", re.I),
+)
 _CODE = re.compile(r"[a-z][A-Z]|_|\.\w|/|#|::")
 _SEEK = re.compile(r"\b(already|find|search|somewhere|anything|where is|where are)\b", re.I)
 
@@ -175,6 +187,10 @@ def answer(graph: Graph, question: str) -> Answer:
     found = _way(graph, question, *way) if way else None
     if found:
         return found
+    out = next((m for m in (w.search(question) for w in _OUT) if m), None)
+    user = find(graph, _bare(out[1])) if out else None
+    if user:
+        return _needs(graph, question, user)
     target = find(graph, question)
     if (_SEEK.search(question) and not _USES.search(question)) or not target:
         return _seek(graph, question)
@@ -189,7 +205,7 @@ def _both(question: str) -> tuple[str, str] | None:
 
 def find(graph: Graph, text: str) -> Target | None:
     """The one thing a sentence is about."""
-    exact = None if re.search(r"\s", re.sub(r"^[A-Z]+ /", "/", text.strip())) else graph.resolve(text)
+    exact = None if re.search(r"\s", re.sub(r"^[A-Z]+ /", "/", text.strip())) else graph.resolve(text) or graph.near_name(text)
     if exact:
         return exact
     route = re.search(r"(?:\b(GET|POST|PUT|PATCH|DELETE)\s+)?(/[\w\-/{}.:]*\w[\w\-/{}]*)", text, re.I)
@@ -204,7 +220,7 @@ def find(graph: Graph, text: str) -> Target | None:
     for name in words:
         # In a longer sentence an ordinary word is just a word, even when some function happens to be called `worker`.
         coded = bool(_CODE.search(name)) or f"`{name}`" in text
-        found = graph.resolve(name) if coded or len(words) <= PLAIN else None
+        found = (graph.resolve(name) or graph.near_name(name)) if coded or len(words) <= PLAIN else None
         if found:
             score = 400 * coded + len(name) * 10 + min(sum(len(graph.users[s]) for s in found.roots[:1]), 60)
             if best is None or score > best[0]:
@@ -216,7 +232,7 @@ def follow(graph: Graph, question: str, target: Target, direct: bool = False) ->
     """Who uses a thing (direct), or everything a change to it can reach."""
     found = graph.impact(target.roots, 1) if direct else graph.impact(target.roots)
     hits = [h for h in found if not graph.is_test(h.symbol)]
-    tests = {graph.symbols[h.symbol].file for h in found if graph.is_test(h.symbol)}
+    tests = {graph.symbols[h.symbol].file for h in graph.impact(target.roots) if graph.is_test(h.symbol)}
     groups = Counter(graph.bundles[graph.repo(h.symbol)].repo for h in hits)
     if not hits:
         title = f"The map shows nothing that {'uses' if direct else 'depends on'} {target.label}"
@@ -231,6 +247,7 @@ def follow(graph: Graph, question: str, target: Target, direct: bool = False) ->
         if tests
         else "The map sees no test for it."
     )
+    parts += [_guessed(hits)] if _guessed(hits) else []
     if target.others and target.roots:
         here = graph.about(target.roots[0])
         parts.append(f"{len(target.others) + 1} things share this name. This is the one in {here['repo']}, {here['path']}.")
@@ -250,7 +267,19 @@ def _ending(target: Target) -> str:
 
 def hit(graph: Graph, hit: Hit) -> HitRow:
     route = graph.route(hit.route)["label"] if hit.route >= 0 else ""
-    return {**graph.about(hit.symbol), "steps": hit.steps, "via": hit.via, "route": route}
+    return {**graph.about(hit.symbol), "steps": hit.steps, "via": hit.via, "route": route, "sure": hit.sure}
+
+
+def _guessed(hits: list[Hit]) -> str:
+    unsure = sum(not h.sure for h in hits)
+    who = (
+        "This is"
+        if len(hits) == 1
+        else "All of them are"
+        if unsure == len(hits)
+        else f"{unsure} of them {'is' if unsure == 1 else 'are'}"
+    )
+    return f"{who} not sure: an address fits only in part, or more than one repo serves it." if unsure else ""
 
 
 def _row(graph: Graph, symbol: int) -> Row:
@@ -263,11 +292,48 @@ def _row(graph: Graph, symbol: int) -> Row:
     }
 
 
+def _needs(graph: Graph, question: str, target: Target) -> Answer:
+    """What a thing itself calls and uses, one step."""
+    roots = set(target.roots)
+    whole_file = any(graph.symbols[s].kind == "file" for s in roots)
+    found: dict[int, int] = {}
+    for root in target.roots:
+        for used, route, _ in graph.uses[root]:
+            inside = used in roots or (whole_file and graph.symbols[used].file == graph.symbols[root].file)
+            if not inside and graph.symbols[used].kind not in ("file", "parameter"):
+                found.setdefault(used, route)
+    if not found:
+        return _plain(question, "list", f"The map shows nothing that {target.label} calls or uses", "That is a hint, not proof.")
+    rows = []
+    for used, route in list(found.items())[:SHOWN]:
+        row = _row(graph, used)
+        rows.append({**row, "sub": f"{row['sub']} through {graph.route(route)['label']}"} if route >= 0 else row)
+    text = "One step from it. Calls to outside libraries are not in the map."
+    return _plain(question, "list", f"{target.label} calls or uses {count(len(found), 'thing')}", text, rows)
+
+
 def _dead(graph: Graph, question: str) -> Answer:
     called = {link.route for link in graph.links if link.caller < 0 or not graph.is_test(link.caller)}
     dead = [i for i in range(len(graph.routes)) if i not in called]
-    title = f"{count(len(dead), 'route')} nothing in this project calls"
-    text = "They may still have callers the map cannot see, such as webhooks, health checks, other teams or scripts."
+    if not graph.routes:
+        return _plain(
+            question,
+            "none",
+            "The map has no routes",
+            "It knows routes of the web frameworks listed in the README, and OpenAPI files.",
+        )
+    if not dead:
+        return _plain(
+            question,
+            "none",
+            "Every route has a caller in the map",
+            f"That is all {len(graph.routes)} of them, tests not counted.",
+        )
+    title = f"{count(len(dead), 'route')} without a caller in the map"
+    text = (
+        "They may still be in use: by webhooks, health checks, other teams and scripts, "
+        "or by code that builds its addresses in a way the map cannot follow."
+    )
     rows: list[Row] = [
         {"label": r["label"], "sub": f"{r['repo']}, {r['path']}:{r['line']}", "ask": r["label"], "file": graph.routes[i].file}
         for i, r in ((i, graph.route(i)) for i in dead[:SHOWN])
@@ -313,17 +379,22 @@ def _way(graph: Graph, question: str, one: str, two: str) -> Answer | None:
     path, turned = graph.path(start.roots, goal.roots), False
     if not path:
         path, turned = graph.path(goal.roots, start.roots), True
-    if not path:  # maybe another thing with the same name was meant
-        path, turned = graph.path(graph.all_called(start), graph.all_called(goal)), False
-    if not path:
-        path, turned = graph.path(graph.all_called(goal), graph.all_called(start)), True
+    swapped = ""
+    if not path:  # maybe another thing with the same name was meant, but one that was named with its owner stays fixed
+        ones, others = _named(graph, start, a), _named(graph, goal, b)
+        path, turned = graph.path(ones, others), False
+        if not path:
+            path, turned = graph.path(others, ones), True
+        if path:
+            used, user = graph.about(path[-1].via), graph.about(path[0].symbol)
+            swapped = f"Several things share these names. This way runs from {user['path']} to {used['path']}."
     if not path:
         title = f"No known path between {start.label} and {goal.label}"
         return _plain(question, "none", title, "They may still share data, config or a queue. A code map cannot see that.")
     if turned:
         start, goal = goal, start
     text = f"It is the other way round: {start.label} uses {goal.label}." if turned else ""
-    text = " ".join([*(_ending(t) for t in (start, goal) if t.asked), text]).strip()
+    text = " ".join([*(_ending(t) for t in (start, goal) if t.asked), text, swapped, _guessed(path)]).strip()
     last = path[-1]
     return {
         **_plain(question, "path", f"{start.label} reaches {goal.label} in {count(len(path), 'step')}", text),
@@ -331,6 +402,11 @@ def _way(graph: Graph, question: str, one: str, two: str) -> Answer | None:
         "roots": [graph.about(last.via)],
         "hits": [hit(graph, h) for h in reversed(path)],
     }
+
+
+def _named(graph: Graph, target: Target, text: str) -> list[int]:
+    """All things of that name, unless somebody said which one."""
+    return target.roots if re.search(r"[./#:]", text) else graph.all_called(target)
 
 
 def _repos(graph: Graph, question: str, a: str, b: str) -> Answer:

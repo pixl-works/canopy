@@ -95,8 +95,9 @@ def javascript(text: str, file: str, settings: dict[str, str] | None = None) -> 
         if m.end() in taken or m[1] in _SERVERS:
             continue
         code = js_addresses.argument(text, m.end())
-        path = names.read(code, m.end())
-        if _looks_like_path(path):
+        for path in {names.read(choice, m.end()) for choice in js_addresses.choices(code)}:
+            if not _looks_like_path(path):
+                continue
             after = m.end() + len(code)
             method = m[2].upper() if m.re is _JS_VERB else _js_method(m[1], text[after : after + 240])
             called.append(Called(method, clean(path), file, line_of(text, m.start())))
@@ -108,6 +109,9 @@ def _js_method(name: str, rest: str) -> str:
     named = re.match(r"(post|put|patch|del|delete)", name)
     if named:
         return {"del": "DELETE"}.get(named[1], named[1].upper())
+    second = re.match(rf"\s*,\s*[`'\"]({_VERB})[`'\"]", rest)  # a wrapper like `api(path, 'POST', body)`
+    if second:
+        return second[1].upper()
     ending = re.search(r"\n\s*\}?\s*\)|\)\s*;", rest)
     option = re.search(rf"\bmethod\s*:\s*[`'\"]({_VERB})", rest[: ending.end() if ending else None], re.I)
     return option[1].upper() if option else "GET"

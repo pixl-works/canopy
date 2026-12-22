@@ -394,6 +394,8 @@ export interface components {
             route: string;
             /** Steps */
             steps: number;
+            /** Sure */
+            sure: boolean;
             /** Test */
             test: boolean;
             /** Via */

@@ -116,15 +116,21 @@ class _File:
         return next((text_of(k.value, self.names) or "" for k in call.keywords if k.arg in names), "")
 
     def _assign(self, node: ast.Assign | ast.AnnAssign, scopes: list[str]) -> None:
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        text = text_of(node.value, self.names)
-        if isinstance(targets[0], ast.Name):
-            self.names.pop(targets[0].id, None)
-            if text is not None:
-                self.names[targets[0].id] = text
-        if isinstance(node.value, ast.Call) and isinstance(targets[0], ast.Name) and _called(node.value) in _MAKERS:
-            key = f"{scopes[-1] if scopes else ''}.{targets[0].id}"
-            self.routers[key] = self._keyword(node.value, "prefix", "url_prefix")
+        for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+            pairs = [(target, node.value)]
+            if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple) and len(target.elts) == len(node.value.elts):
+                pairs = list(zip(target.elts, node.value.elts, strict=True))  # router, store = APIRouter(), Store()
+            for name, value in pairs:
+                if isinstance(name, ast.Name):
+                    self._name(name.id, value, scopes)
+
+    def _name(self, name: str, value: ast.expr | None, scopes: list[str]) -> None:
+        text = text_of(value, self.names)
+        self.names.pop(name, None)
+        if text is not None:
+            self.names[name] = text
+        if isinstance(value, ast.Call) and _called(value) in _MAKERS:
+            self.routers[f"{scopes[-1] if scopes else ''}.{name}"] = self._keyword(value, "prefix", "url_prefix")
 
     def _decorators(self, node: ast.FunctionDef | ast.AsyncFunctionDef, scopes: list[str]) -> None:
         for mark in node.decorator_list:

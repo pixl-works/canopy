@@ -31,7 +31,7 @@ out, err = Console(highlight=False, soft_wrap=True), Console(stderr=True, highli
 ProjectOption = Annotated[str, typer.Option("--project", "-p", help="Which project. Not needed if there is only one.")]
 JsonOption = Annotated[bool, typer.Option("--json", help="Print JSON, for coding agents.")]
 DEMO = [
-    "https://github.com/nsidnev/fastapi-realworld-example-app",
+    "https://github.com/gothinkster/angular-realworld-example-app",
     "https://github.com/gothinkster/react-redux-realworld-example-app",
     "https://github.com/gothinkster/spring-boot-realworld-example-app",
 ]
@@ -217,15 +217,17 @@ def doctor() -> None:
     parser = codegraph.find(folder)
     if not parser:
         npm = shutil.which("npm")
-        line(bool(npm), "npm", _version("npm") or "Install Node.js 22 or newer. It is only used to fetch the code parser.")
+        line(bool(npm), "npm", _version("npm") or "Install Node.js 22 or newer. The code parser runs on it.")
         if npm:
             with err.status("Installing the code parser, about 300 MB"):
                 try:
                     parser = codegraph.install(folder)
                 except codegraph.CodeGraphError as problem:
                     line(False, "code parser", str(problem))
+    line(bool(shutil.which("node")), "node", _version("node") or "Install Node.js 22 or newer. The code parser runs on it.")
     if parser:
-        line(True, "code parser", f"CodeGraph {codegraph.VERSION}")
+        trouble = codegraph.trouble(parser)
+        line(not trouble, "code parser", trouble or f"CodeGraph {codegraph.VERSION}")
     out.print(f"Data folder: {escape(str(folder))}")
     if not good:
         raise typer.Exit(1)

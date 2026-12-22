@@ -42,7 +42,7 @@ def run(case: dict[str, Any], side: str, n: int, args: argparse.Namespace) -> di
             "Edit,Write,WebFetch,WebSearch",
         ]
         start = time.monotonic()
-        done = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        done = subprocess.run(
             command,
             cwd=Path(case["folder"]).expanduser(),
             env={**os.environ, "CLAUDE_CONFIG_DIR": clean},

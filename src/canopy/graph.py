@@ -22,6 +22,7 @@ _COMMON = re.compile(r"^/((api/)?(health|healthz|livez|readyz|ready|live|metrics
 class Use(NamedTuple):
     symbol: int
     route: int  # -1 for a plain code link, else the route it goes through
+    sure: bool = True
 
 
 class Hit(NamedTuple):
@@ -29,6 +30,7 @@ class Hit(NamedTuple):
     steps: int
     via: int
     route: int
+    sure: bool = True  # False when any link on the way here is a guess
 
 
 class Served(NamedTuple):
@@ -105,9 +107,9 @@ class Graph:
             leaning[home].update(self.symbols[u.symbol].file for u in users)
         self.height = [len(s - {i}) for i, s in enumerate(leaning)]  # how many other files lean on a file
 
-    def _join(self, user: int, used: int, route: int) -> None:
-        self.users[used].append(Use(user, route))
-        self.uses[user].append(Use(used, route))
+    def _join(self, user: int, used: int, route: int, sure: bool = True) -> None:
+        self.users[used].append(Use(user, route, sure))
+        self.uses[user].append(Use(used, route, sure))
 
     # ---- routes across repos ----
 
@@ -127,7 +129,7 @@ class Graph:
                 self.links.append(Link(repo, caller, i, sure))
                 handler = self.routes[i].handler
                 if caller >= 0 and handler >= 0 and caller != handler:
-                    self._join(caller, handler, i)
+                    self._join(caller, handler, i, sure)
 
     def _landing(
         self, repo: int, call: Call, exact: dict[str, list[int]], length: dict[int, list[int]]
@@ -253,6 +255,7 @@ class Graph:
         return found
 
     def _as_file(self, text: str) -> Target | None:
+        text = re.sub(r"\\+", "/", text)  # src\\canopy\\graph.py, as Windows writes it
         match = re.match(r"^(?:([\w.-]+):)?([^\s:]*[./][^\s:]*?)(?::(\d+)(?:-(\d+))?)?$", text)
         if not match:
             return None
@@ -273,22 +276,31 @@ class Graph:
         name = f"{self.files[file].path}{':' + match[3] if match[3] else ''}"
         return Target(name, roots, [file])
 
-    def _as_name(self, text: str) -> Target | None:
+    def _as_name(self, text: str, strict: bool = True) -> Target | None:
         owner, _, name = text.replace("::", ".").replace("#", ".").rpartition(".")
         exact = [i for i, s in enumerate(self.symbols) if s.name == name and s.kind != "file"]
         found = exact or [i for i, s in enumerate(self.symbols) if s.name.lower() == name.lower() and s.kind != "file"]
         if not found or not name:
             return None
+        folder, last = owner.replace(".", "/").lower(), owner.rpartition(".")[2]
+
+        def near(i: int) -> bool:
+            path = self.files[self.symbols[i].file].path.lower()
+            return folder in path or last.lower() in path or any(self.symbols[o].name == last for o in self.around(i))
 
         def rank(i: int) -> tuple[bool, bool, bool, int]:
-            s = self.symbols[i]
-            near = bool(owner) and (
-                owner in self.files[s.file].path or any(self.symbols[o].name == owner for o in self.around(i))
-            )
-            return near, not self.is_test(i), s.kind in CODE | TYPES, len(self.users[i])
+            return bool(owner) and near(i), not self.is_test(i), self.symbols[i].kind in CODE | TYPES, len(self.users[i])
 
         best, *others = sorted(found, key=rank, reverse=True)
-        return Target(text, self.whole(best), [self.symbols[best].file], others)
+        if not owner or near(best):
+            return Target(text, self.whole(best), [self.symbols[best].file], others)
+        if strict:  # nothing of that name belongs to the owner somebody named
+            return None
+        return Target(name, self.whole(best), [self.symbols[best].file], others, asked=text)
+
+    def near_name(self, text: str) -> Target | None:
+        """`thing.save` where the map knows a `save` but no `thing`. Like `near_route`, for questions only."""
+        return self._as_name(text.strip(), strict=False) if re.fullmatch(r"[\w$]+([.#]|::)[\w$.#:]+", text.strip()) else None
 
     def _as_stem(self, text: str) -> Target | None:
         """A file named without its ending, such as lease_store."""
@@ -387,15 +399,15 @@ class Graph:
 
     def impact(self, roots: list[int] | set[int], depth: int = DEPTH) -> list[Hit]:
         """Everything that uses the roots, step by step, across repos. Nearest first."""
-        seen, ring, out = set(roots), sorted(roots), list[Hit]()
+        seen, ring, out = set(roots), [(root, True) for root in sorted(roots)], list[Hit]()
         for steps in range(1, depth + 1):
             following = []
-            for used in ring:
-                for user, route in self.users[used]:
+            for used, known in sorted(ring, key=lambda at: not at[1]):  # certain ways first, so a guess never hides one
+                for user, route, sure in sorted(self.users[used], key=lambda use: not use.sure):
                     if user not in seen:
                         seen.add(user)
-                        following.append(user)
-                        out.append(Hit(user, steps, used, route))
+                        following.append((user, known and sure))
+                        out.append(Hit(user, steps, used, route, known and sure))
             ring = following
         return out
 

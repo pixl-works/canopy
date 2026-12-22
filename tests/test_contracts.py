@@ -94,6 +94,26 @@ def test_a_fallback_address_and_a_plus() -> None:
     assert calls(text) == [("GET", "/api/users/{}")]
 
 
+def test_addresses_from_a_small_helper_or_a_choice() -> None:
+    text = """
+const at = (project: string) => `/projects/${encodeURIComponent(project)}`
+export function user(id: number): string {
+  return '/users/' + id
+}
+const a = () => api(at(p), 'DELETE')
+const b = (key) => api(key === null ? `${at(p)}/read` : `${at(p)}/repos/${enc(key)}/read`, 'POST')
+const c = () => http.get(user(3) + '/pets')
+const d = () => api(unknown(p), 'DELETE')
+"""
+    _, called = contracts.javascript(text, "a.ts")
+    assert {(c.method, c.path) for c in called} == {
+        ("DELETE", "/projects/{}"),
+        ("POST", "/projects/{}/read"),
+        ("POST", "/projects/{}/repos/{}/read"),
+        ("GET", "/users/{}/pets"),
+    }
+
+
 def test_a_map_or_a_form_is_not_a_route() -> None:
     assert calls("const key = 'name'\nform.get(key); cache.get('a/b'); params.delete(id); get(key)\n") == []
 

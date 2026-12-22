@@ -1,6 +1,6 @@
 # Canopy design
 
-Version 0.2.0 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The README covers how to use it.
+Version 0.2.1 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The README covers how to use it.
 
 ## What it is
 A free, self-hosted map of code across many repos, with three jobs of equal weight:
@@ -77,7 +77,7 @@ CodeGraph (MIT) does the parsing, with telemetry off. Its index is an internal f
 The numbers are in the README, with the cases where it does not help.
 
 ## Not proven
-- That whole tasks get cheaper for agents. Only finding code was measured, with one agent and one model.
+- That whole tasks get cheaper for agents. On 18 Django bugs they did not, see the README. Finding code did get cheaper, with one agent and one model.
 - That the verdicts predict real conflicts. They show links.
 - That reach says how bad a mistake is.
 - Reading private repos from Bitbucket Data Center or through a company proxy.

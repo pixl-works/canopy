@@ -1,5 +1,5 @@
 from canopy import ask
-from canopy.bundle import Bundle, File, Symbol
+from canopy.bundle import Bundle, Call, File, Route, Symbol
 from canopy.graph import Graph
 from canopy.shapes import Answer
 from conftest import api, web
@@ -17,7 +17,15 @@ def test_a_change_reaches_the_other_repo_through_the_route(graph: Graph) -> None
 
 
 def test_the_same_place_can_be_named_in_many_ways(graph: Graph) -> None:
-    for text in ("GET /api/users/{id}", "get_user", "src/users.py", "users.py:12", "api:src/users.py:10-11", "users"):
+    for text in (
+        "GET /api/users/{id}",
+        "get_user",
+        "src/users.py",
+        "users.py:12",
+        "api:src/users.py:10-11",
+        "users",
+        "src\\users.py:12",
+    ):
         target = graph.resolve(text)
         assert target, text
         assert 0 in target.roots, text
@@ -57,8 +65,56 @@ def test_questions_the_way_agents_ask_them(graph: Graph) -> None:
         "routes without any callers",
         "is there an uncalled endpoint",
     ):
-        assert ask.answer(graph, question)["title"].startswith("1 route nothing"), question
+        assert ask.answer(graph, question)["title"].startswith("1 route without a caller"), question
     assert "useUser" in names(ask.answer(graph, "Which files call load_user, directly or through a service?"))
+
+
+def test_what_a_thing_calls_is_the_other_direction(graph: Graph) -> None:
+    for question in (
+        "what does get_user call?",
+        "What does get_user depend on",
+        "which functions does get_user use?",
+        "what is called by get_user",
+    ):
+        found = ask.answer(graph, question)
+        assert [row["label"] for row in found["rows"]] == ["load_user"], question
+        assert found["title"] == "get_user calls or uses 1 thing"
+    assert names(ask.answer(graph, "who calls load_user?")) == ["get_user"]
+    assert "GET /api/users/{}" in ask.answer(graph, "what does useUser call")["rows"][0]["sub"]
+
+
+def test_an_owner_nobody_knows_is_not_swallowed(graph: Graph) -> None:
+    found = ask.answer(graph, "who calls MissingClass.load_user?")
+    assert found["label"] == "load_user"
+    assert found["text"].startswith("The map has no MissingClass.load_user, so this is load_user")
+    assert graph.resolve("MissingClass.load_user") is None, "comparing work never guesses"
+    assert graph.resolve("store.load_user")
+
+
+def test_a_guess_stays_a_guess_in_every_answer() -> None:
+    api = Bundle("api", "", "", "", "", files=[File("api.py", "python", False)], symbols=[Symbol("pay", 0, 1, 9, "function")])
+    api.routes = [Route("GET", "/v1/shop/payments", 0, 0, 1)]
+    web = Bundle("web", "", "", "", "", files=[File("web.ts", "typescript", False)])
+    web.symbols = [Symbol("usePay", 0, 1, 9, "function"), Symbol("Page", 0, 10, 19, "function")]
+    web.calls = [Call("GET", "/shop/payments", 0, 0, 2)]
+    web.edges = [(1, 0)]
+    found = ask.answer(Graph([api, web]), "what breaks if I change pay?")
+    assert [(h["name"], h.get("sure", True)) for h in found["hits"]] == [("usePay", False), ("Page", False)]
+    assert "All of them are not sure: an address fits only in part, or more than one repo serves it." in found["text"]
+
+
+def test_a_named_owner_is_never_swapped_for_a_namesake() -> None:
+    one = Bundle("one", "", "", "", "", files=[File(f"{n}.py", "python", False) for n in ("app", "cli", "service")])
+    one.symbols = [Symbol("main", 0, 1, 9, "function"), Symbol("ask", 1, 1, 9, "function"), Symbol("ask", 2, 1, 9, "function")]
+    one.symbols += [Symbol("other", 0, 20, 29, "function")]
+    one.edges = [(0, 2), (3, 1)]
+    graph = Graph([one])
+    assert ask.answer(graph, "how does main reach cli.ask?")["title"] == "No known path between main and cli.ask"
+    for start, file in (("main", "service.py"), ("other", "cli.py")):
+        found = ask.answer(graph, f"how does {start} reach ask?")
+        assert found["roots"][0]["path"] == file
+    swapped = [ask.answer(graph, f"how does {start} reach ask?")["text"] for start in ("main", "other")]
+    assert sum("Several things share these names." in text for text in swapped) == 1
 
 
 def test_a_lost_end_is_named(graph: Graph) -> None:

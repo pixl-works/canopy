@@ -27,7 +27,7 @@ max-statements = 50
 
 [lint.per-file-ignores]
 "tests/**" = ["S101", "S603", "S607"]
-"bench/**" = ["T201", "S311"] # scripts that print a result
+"bench/**" = ["T201", "S311", "S603", "S607", "S108", "PLR0915"] # scripts that print a result and start programs
 # FastAPI reads these annotations while running, so the imports cannot be type-only.
 "src/canopy/{shapes,server,decide,store}.py" = ["TC"]
 

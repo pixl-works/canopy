@@ -424,6 +424,10 @@
             "title": "Steps",
             "type": "integer"
           },
+          "sure": {
+            "title": "Sure",
+            "type": "boolean"
+          },
           "test": {
             "title": "Test",
             "type": "boolean"
@@ -444,7 +448,8 @@
           "test",
           "steps",
           "via",
-          "route"
+          "route",
+          "sure"
         ],
         "title": "HitRow",
         "type": "object"
@@ -1165,7 +1170,7 @@
   },
   "info": {
     "title": "Canopy",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -60,6 +60,17 @@ def install(home: Path) -> str:
     return path
 
 
+def trouble(command: str) -> str:
+    """Why the parser cannot run here, or nothing when it can."""
+    try:
+        done = subprocess.run([command, "--version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False)  # noqa: S603
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return f"It does not start: {err}"
+    return (
+        (done.stderr or done.stdout).decode("utf-8", "replace").strip()[-300:] or "It does not start." if done.returncode else ""
+    )
+
+
 def index(command: str, checkout: Path, home: Path, timeout: int = 1800) -> Path:
     """Index a checkout and return the path of the database."""
     own = home / "codegraph" / "home"

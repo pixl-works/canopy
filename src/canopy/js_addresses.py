@@ -11,6 +11,14 @@ from collections import defaultdict
 from typing import NamedTuple
 
 _WHERE = re.compile(r"^([ \t]*)(?:[\w$]+[ \t]+)*?([\w$]+)[ \t]*(?::[ \t]*[\w$<>\[\]| ]+)?[ \t]*=[ \t\n]*(?=[`'\"\w$])", re.M)
+# const at = (id: string) => `/users/${id}`, or a function that only returns that
+_HELPER = re.compile(
+    r"^[ \t]*(?:export[ \t]+)?(?:(?:const|let)[ \t]+([\w$]+)[ \t]*=[ \t]*(?:\([^()\n]*\)|[\w$]+)[ \t]*(?::[ \t]*string[ \t]*)?"
+    r"=>\s*"
+    r"|function[ \t]+([\w$]+)\([^()\n]*\)[^{\n]*\{\s*return[ \t]+)(?=[`'\"])",
+    re.M,
+)
+_CALL = re.compile(r"([\w$]+)\(")
 _ENTRY = re.compile(r"(?:^|[{,])\s*['\"]?([\w$]+)['\"]?\s*:\s*(['\"`])([^'\"`\n$]*/[^'\"`\n$]*)\2", re.M)
 _NAME = re.compile(r"[\w$]+(?:\??\.[\w$]+)*$")
 _FALLBACK = re.compile(r"(?:\?\?|\|\|)\s*('[^']*'|\"[^\"]*\"|`[^`]*`)$")
@@ -48,6 +56,17 @@ def argument(text: str, at: int) -> str:
     return text[at : _end(text, at, ",")].strip()
 
 
+def choices(code: str) -> list[str]:
+    """Both sides of `one ? 'a' : 'b'`, or just the code itself."""
+    ask = _end(code, 0, "?")
+    while code[ask : ask + 2] in ("??", "?."):
+        ask = _end(code, ask + 2, "?")
+    if code[ask : ask + 1] != "?":
+        return [code]
+    other = _end(code, ask + 1, ":")
+    return [code[ask + 1 : other].strip(), *choices(code[other + 1 :].strip())]
+
+
 def _statement(text: str, at: int) -> str:
     """The value being assigned. It may go on over several lines as long as a plus joins them."""
     end = _end(text, at, ";,\n")
@@ -82,6 +101,7 @@ class Addresses:
         self.text = text
         self.settings = settings
         self.kept: dict[str, list[_Kept]] = defaultdict(list)
+        self.helpers = {m[1] or m[2]: _Kept(m.start(), 0, _statement(text, m.end())) for m in _HELPER.finditer(text)}
         for m in _WHERE.finditer(text):
             code = _statement(text, m.end())
             if "'" in code or '"' in code or "`" in code or _NAME.match(code):
@@ -110,6 +130,10 @@ class Addresses:
         return self._name(code, at, deep)
 
     def _name(self, code: str, at: int, deep: int) -> str | None:
+        call = _CALL.match(code)
+        if call and call[1] in self.helpers and deep <= 3 and _end(code, call.end(), "") == len(code) - 1:
+            helper = self.helpers[call[1]]
+            return self.read(helper.value, helper.at, deep + 1) or None
         if deep > 3 or not _NAME.match(code):
             return None
         owner, _, name = code.replace("?", "").rpartition(".")

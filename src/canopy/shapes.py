@@ -65,6 +65,7 @@ class HitRow(About):
     steps: int
     via: int
     route: str
+    sure: bool  # False when any link on the way is a guess
 
 
 class Row(TypedDict):

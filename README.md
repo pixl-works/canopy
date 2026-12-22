@@ -12,10 +12,10 @@ Everything runs locally. There is no account, no database and no model, and noth
 
 ## Start
 
-You need git, [uv](https://docs.astral.sh/uv/) (or pipx) and Node.js 22 or newer. Node.js is only used once, to fetch the code parser (about 300 MB).
+You need git, [uv](https://docs.astral.sh/uv/) (or pipx) and Node.js 22 or newer. The code parser runs on Node.js. Canopy fetches it once (about 300 MB).
 
 ```sh
-uv tool install ./canopy_codegraph-0.2.0-py3-none-any.whl
+uv tool install ./canopy_codegraph-0.2.1-py3-none-any.whl
 canopy doctor                  # checks the machine and fetches the parser
 canopy add ~/code/shop-api ~/code/shop-web
 canopy serve                   # opens http://localhost:7117
@@ -63,7 +63,9 @@ Canopy itself sends nothing anywhere. But an agent passes what it reads to its m
 
 ### Does it save tokens?
 
-Often, not always. We gave Claude Code the same 14 questions with and without Canopy, five times each (140 runs, Claude Sonnet 5.5, December 2026). Both sides kept their normal search tools, and the right answers were written down beforehand without Canopy. Sums of the medians:
+For questions about the code: often. For whole coding tasks: no, not in our test.
+
+**Questions.** We gave Claude Code the same 14 questions with and without Canopy, five times each (140 runs, Claude Sonnet 5.5, December 2026). Both sides kept their normal search tools, and the right answers were written down beforehand without Canopy. Sums of the medians:
 
 | Questions | Tokens | Cost | Time | Tool calls |
 |---|---|---|---|---|
@@ -74,10 +76,21 @@ Often, not always. We gave Claude Code the same 14 questions with and without Ca
 - It helps most with callers of a common name and with questions across repos: up to 64% fewer tokens.
 - It does not help when one text search is enough, such as a unique name or a message. There it costs about 4% more, because the agent carries the tool descriptions.
 - One fresh question took 40% more tokens, because the map had missed a call and the answer hid it. That is fixed since; the table shows the runs from before the fix.
-- Both sides were right almost every time (255 of 255 expected facts with Canopy, 252 without), so this is about effort and not about better answers.
-- These are questions about finding code. Whether whole tasks get cheaper has not been measured.
+- Both sides named almost every fact we expected (255 of 255 with Canopy, 252 without). Extra or wrong claims in an answer were not counted, so this is about effort and says nothing about better answers.
 
-Three of the questions were about private repos and are not published. `bench/agent_race.py` repeats the test with your own repos and questions. It costs real money, about 5 cents per run here.
+**Whole coding tasks.** We took 18 real Django bugs by a fixed rule: the newest fixes, and the newest ones that touch at least three files. The agent got the public ticket and the code from before the fix. The tests that came with the real fix decided, and the agent never saw them. At least three runs for each way, 171 in total. Sums of the medians, compared with no Canopy:
+
+| | Solved | Asked Canopy | Tokens | Cost | Time |
+|---|---|---|---|---|---|
+| Without Canopy | 29 of 57 | | | | |
+| Canopy connected | 28 of 57 | in 0 of 57 runs | +15% | +15% | +5% |
+| Connected, and the project instructions say to ask it first | 28 of 57 | in 18 of 57 runs | +20% | +9% | +5% |
+
+- Runs of the same task differ a lot, so read this as "no gain" and not as an exact loss.
+- A ticket often names the place already, Django is a single repo, and the model knows it well. Tasks across several private repos may turn out differently. We have not measured that.
+- So connect it for questions such as "who uses this, in all our repos?", and do not expect cheaper bug fixes.
+
+Three of the questions were about private repos and are not published. `bench/agent_race.py` repeats the first test with your own repos and questions, `bench/coding_setup.py` and `bench/coding_race.py` the second one. They cost real money, about 5 cents per run here.
 
 ## What it reads
 

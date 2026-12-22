@@ -42,7 +42,13 @@ function Cards({ repo, hits, on, onPick, onOpened }: Omit<Props, 'step'> & { rep
           onClick={() => onPick(hit.id)}
         >
           <b>{hit.name}</b>
-          {hit.route && <span className="through">through {hit.route}</span>}
+          {hit.route && (
+            <span className="through">
+              through {hit.route}
+              {hit.sure ? '' : ', not sure'}
+            </span>
+          )}
+          {!hit.route && !hit.sure && <span>not sure</span>}
           <span>{shortPath(hit.path)}</span>
         </button>
       ))}
