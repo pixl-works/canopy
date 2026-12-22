@@ -21,10 +21,12 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PROMPT = """Fix this bug in the Django source tree in the current folder. \
 Change the library code so that the described behaviour is right.
@@ -169,7 +171,14 @@ def report(rows: list[dict[str, Any]]) -> None:
         "tool calls until first edit": lambda r: r["first"].get("tools", len(r["tools"])),
     }
     sides = [s for s in SIDES if any(r["side"] == s for r in good)]
-    heads = (("task", "<10"), ("side", "<9"), ("runs", ">5"), ("solved", ">8"), ("tokens", ">11"), ("cost", ">8"))
+    heads: tuple[tuple[str, str], ...] = (
+        ("task", "<10"),
+        ("side", "<9"),
+        ("runs", ">5"),
+        ("solved", ">8"),
+        ("tokens", ">11"),
+        ("cost", ">8"),
+    )
     heads += (("time", ">7"), ("tools", ">7"), ("to edit", ">10"), ("canopy", ">8"))
     print("".join(f"{word:{width}}" for word, width in heads))
     tasks = list(dict.fromkeys(r["task"] for r in good))
