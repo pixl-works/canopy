@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
@@ -35,6 +35,13 @@ class Named(BaseModel):
 
 class Address(BaseModel):
     address: str = Field(min_length=1, max_length=2000)
+
+
+class NewLogin(BaseModel):
+    address: str = Field(min_length=1, max_length=500)
+    token: SecretStr = Field(min_length=1, max_length=4000)
+    user: str = Field(default="", max_length=200)
+    ca: str = Field(default="", max_length=1000)
 
 
 class Plans(BaseModel):
@@ -111,6 +118,7 @@ def create_app(folder: Path) -> FastAPI:
     def health() -> shapes.Health:
         return {"status": "ok", "version": __version__, "parser": bool(codegraph.find(folder)), "folder": str(folder)}
 
+    app.include_router(_hosts(canopy))
     app.include_router(_projects(canopy))
     app.include_router(_repos(canopy, readers))
     app.include_router(_answers(canopy))
@@ -143,6 +151,25 @@ async def _missing(_: Request, err: Exception) -> Response:
 
 async def _wrong(_: Request, err: Exception) -> Response:
     return JSONResponse({"error": str(err)}, 400)
+
+
+def _hosts(canopy: Canopy) -> APIRouter:
+    router = APIRouter(prefix="/api/hosts")
+
+    @router.get("")
+    def logins() -> list[shapes.HostRow]:
+        return canopy.logins()
+
+    @router.post("")
+    def login(body: NewLogin) -> shapes.Login:
+        return canopy.login(body.address, body.token.get_secret_value(), body.user, body.ca)
+
+    @router.delete("")
+    def logout(address: str) -> Done:
+        canopy.logout(address)
+        return Done()
+
+    return router
 
 
 def _projects(canopy: Canopy) -> APIRouter:

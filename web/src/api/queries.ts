@@ -5,6 +5,8 @@ import {
   type ChangeList,
   type FileInfo,
   type Health,
+  type HostRow,
+  type Login,
   type MapData,
   type Parallel,
   type Project,
@@ -17,6 +19,7 @@ const at = (project: string) => `/projects/${encodeURIComponent(project)}`
 export const busy = (sources: Source[]) => sources.some((s) => s.state === 'waiting' || s.state === 'reading')
 
 export const healthQuery = queryOptions({ queryKey: ['health'], queryFn: () => api<Health>('/health') })
+export const hostsQuery = queryOptions({ queryKey: ['hosts'], queryFn: () => api<HostRow[]>('/hosts') })
 export const projectsQuery = queryOptions({ queryKey: ['projects'], queryFn: () => api<ProjectRow[]>('/projects') })
 
 /** Asks often while repos are being read, and rarely otherwise. */
@@ -89,6 +92,24 @@ function useSend<In, Out>(send: (input: In) => Promise<Out>, touched: (input: In
     onSettled: (_out, _error, input) => Promise.all(touched(input).map((queryKey) => client.invalidateQueries({ queryKey }))),
   })
 }
+
+export interface NewLogin {
+  address: string
+  token: string
+  user: string
+  ca: string
+}
+
+export const useLogin = () =>
+  useSend(
+    (body: NewLogin) => api<Login>('/hosts', 'POST', body),
+    () => [['hosts']],
+  )
+export const useLogout = () =>
+  useSend(
+    (address: string) => api(`/hosts?address=${encodeURIComponent(address)}`, 'DELETE'),
+    () => [['hosts']],
+  )
 
 export const useAddProject = () =>
   useSend(

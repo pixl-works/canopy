@@ -1,6 +1,6 @@
 [project]
 name = "canopy-codegraph"
-version = "0.2.4"
+version = "0.3.0"
 description = "A self-hosted map of code across many repos: how apps hang together, what can be changed in parallel, what a change can break."
 readme = "README.md"
 license = "Apache-2.0"

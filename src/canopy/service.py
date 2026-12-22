@@ -5,34 +5,71 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from canopy import ask, decide, git, review
+from canopy import ask, decide, git, hosts, review
 from canopy.graph import Graph
+from canopy.hosts import Host, HostError, Hosts
 from canopy.reader import read
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from canopy.rows import Suggestion
-    from canopy.shapes import Answer, ChangeList, FileInfo, MapData, MapFile, MapRepo, Parallel
+    from canopy.shapes import Answer, ChangeList, FileInfo, HostRow, Login, MapData, MapFile, MapRepo, Parallel
     from canopy.store import Source, Store
 
 CHANGES = 60  # more open changes than this are cut, newest first
 
 
+def _row(host: Host) -> HostRow:
+    return {"address": host.address, "kind": host.kind, "user": host.user, "ca": host.ca}
+
+
 class Canopy:
     def __init__(self, store: Store) -> None:
         self.store = store
+        self.hosts = Hosts(store.folder)
         self._graphs: dict[str, tuple[str, Graph]] = {}
         self._lock = threading.Lock()
+
+    # ---- logins for git hosts ----
+
+    def logins(self) -> list[HostRow]:
+        """Every saved login, without its token."""
+        return [_row(h) for h in self.hosts.all()]
+
+    def login(self, address: str, token: str, user: str = "", ca: str = "") -> Login:
+        """Try a token and save it. A token the host refuses is not saved. A host nobody can ask right now is."""
+        secret = token.strip()
+        if not secret or not secret.isprintable() or " " in secret:
+            raise ValueError("This does not look like a token. Paste it without spaces or line breaks.")
+        if ca and not Path(ca).expanduser().is_file():
+            raise ValueError(f"There is no certificate file at {ca}.")
+        file = str(Path(ca).expanduser().resolve()) if ca else ""
+        host = hosts.recognise(Host(hosts.clean_host(address), secret, user=user.strip(), ca=file))
+        try:
+            tested, said = hosts.try_login(host)
+        except HostError as err:
+            if err.status in (401, 403):
+                raise ValueError(f"The host refused this token, so it was not saved.\n{err}") from err
+            tested, said = False, f"Saved, but not tested. {err}"
+        self.hosts.save(host)
+        return {"host": _row(host), "tested": tested, "said": said}
+
+    def logout(self, address: str) -> None:
+        self.hosts.remove(hosts.clean_host(address))
 
     # ---- reading repos ----
 
     def add(self, project: str, address: str) -> list[Source]:
-        """Add a git address, a repo folder, or every repo below a folder."""
+        """Add a git address, a repo folder, every repo below a folder, or every repo of a Bitbucket project."""
         clean = git.check_address(address)
+        whole = hosts.project_of(clean)
+        if whole:
+            return self._add_whole(project, *whole)
         folder = Path(clean)
         if not folder.is_dir() or (folder / ".git").exists():
             return [self.store.add_source(project, git.name_of(clean), clean)]
@@ -40,6 +77,18 @@ class Canopy:
         if not found:
             raise ValueError(f"No git repo found in {clean} or up to three folders below it.")
         return [self.store.add_source(project, path.name, str(path)) for path in found]
+
+    def _add_whole(self, project: str, base: str, owner: str) -> list[Source]:
+        known = self.hosts.of(base)
+        host = replace(known, address=base) if known else Host(base, "", "bitbucket")
+        try:
+            found = hosts.repos_of(host, owner)
+        except HostError as err:
+            hint = "" if known else f"\nIf it needs a login, add a token under Settings, or run: canopy login {base}"
+            raise ValueError(f"Could not list the repos of {owner}. {err}{hint}") from err
+        if not found:
+            raise ValueError(f"{owner} has no repos that this login may read.")
+        return [self.store.add_source(project, git.name_of(a), a) for a in found]
 
     def read(self, project: str, key: str) -> Source:
         """Read one repo. Never raises: the state and the raw error end up in the source."""
@@ -51,7 +100,7 @@ class Canopy:
 
         try:
             say("Starting")
-            bundle = read(source.name, source.address, self.store.folder, say)
+            bundle = read(source.name, source.address, self.store.folder, say, self.hosts.of(source.address))
             self.store.save_bundle(project, key, bundle)
             source.state, source.note, source.read_at = "ready", " ".join(bundle.notes), bundle.read_at
         except Exception as err:  # noqa: BLE001 - runs in the background, so nothing else would show it

@@ -9,7 +9,28 @@ canopy add ~/code/shop-api ~/code/shop-web
 canopy read                    # read them again after larger changes
 ```
 
-`canopy add` takes a git address, a repo folder, or a folder full of repos. Git addresses use the login git already has on your machine. With `--project NAME` you keep separate sets of repos apart. They never mix.
+`canopy add` takes a git address, a page copied from Bitbucket or GitHub, a whole Bitbucket project, a repo folder, or a folder full of repos. With `--project NAME` you keep separate sets of repos apart. They never mix.
+
+### Private repos
+
+```sh
+canopy login https://bitbucket.example.com
+canopy add https://bitbucket.example.com/projects/SHOP/repos/api/browse
+canopy add https://bitbucket.example.com/projects/SHOP      # every repo of the project
+```
+
+`canopy login` asks for an access token, tries it once and saves it. You can do the same on the page, under Settings. Create a token that may only read. On Bitbucket Data Center, tokens of a person, a project or a repo all work.
+
+- The tokens are in `~/.canopy/hosts.json`. Only your user may read that file, but it is not encrypted. `canopy logout` removes a token.
+- Canopy hands the token to git for that one host only. It is never part of an address or an error text, and it does not follow redirects.
+- Without a saved token, Canopy uses the login git already has.
+- SSH addresses work with the key and agent of your machine. Canopy never asks for a passphrase, so add the key to your agent first.
+- If your host uses a company certificate, name the file: `canopy login ADDRESS --ca company-ca.pem`.
+- Saved tokens need git 2.31 or newer. `canopy doctor` tells you.
+
+This was tested against a stand-in that answers like a private Bitbucket, and not yet against a real one.
+
+### Size
 
 Most repos take a few seconds. A very large one needs patience and memory: Apache Kafka took two minutes and 5.5 GB while reading, and answers in milliseconds afterwards.
 
@@ -108,7 +129,7 @@ Two repos are only joined through something they both declare: a route or a pack
 
 ## What it keeps
 
-One folder, `~/.canopy` (or `CANOPY_HOME`), with one compressed file per repo: names, paths, line numbers, links and branch titles. No source code. Canopy works on its own temporary copy and deletes it after reading. It never writes to your repos and never runs their code or git hooks.
+One folder, `~/.canopy` (or `CANOPY_HOME`), with one compressed file per repo: names, paths, line numbers, links and branch titles. No source code. The only secrets in there are the tokens you save with `canopy login`. Canopy works on its own temporary copy and deletes it after reading. It never writes to your repos and never runs their code or git hooks.
 
 The page only answers requests from the same machine. There is no login yet, so do not put it on a shared server.
 

@@ -133,3 +133,18 @@ class Parallel(TypedDict):
     waves: list[list[str]]
     by_hand: list[str]  # the map cannot place these
     commits: dict[str, str]
+
+
+class HostRow(TypedDict):
+    """A saved login, without its token."""
+
+    address: str
+    kind: str
+    user: str
+    ca: str
+
+
+class Login(TypedDict):
+    host: HostRow
+    tested: bool
+    said: str

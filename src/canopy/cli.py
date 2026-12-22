@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -76,8 +77,38 @@ def serve(
 
 
 @app.command()
+def login(
+    address: Annotated[
+        str, typer.Argument(help="The git host, like https://bitbucket.example.com. Leave it out to list logins.")
+    ] = "",
+    user: Annotated[str, typer.Option(help="Only for hosts that want a name next to the token. Bitbucket does not.")] = "",
+    ca: Annotated[str, typer.Option(help="Certificate file, if the host uses a company certificate.")] = "",
+) -> None:
+    """Save an access token for a git host. Asks for it, or takes it from a pipe."""
+    canopy = _canopy()
+    if not address:
+        if not canopy.logins():
+            out.print("No login saved yet. Example: canopy login https://bitbucket.example.com")
+        for row in canopy.logins():
+            out.print(f"{escape(row['address'])}  [dim]{escape(row['kind'])}[/dim]")
+        return
+    token = typer.prompt("Access token (stays hidden)", hide_input=True) if sys.stdin.isatty() else sys.stdin.readline()
+    found = canopy.login(address, token, user, ca)
+    out.print(f"{escape(found['host']['address'])}  {escape(found['said'])}")
+
+
+@app.command()
+def logout(address: str) -> None:
+    """Forget the token for a git host."""
+    _canopy().logout(address)
+    out.print("The token is deleted here. Revoke it on the host too if nobody needs it any more.")
+
+
+@app.command()
 def add(
-    addresses: Annotated[list[str], typer.Argument(help="Git addresses, repo folders, or a folder full of repos.")],
+    addresses: Annotated[
+        list[str], typer.Argument(help="Git addresses, a Bitbucket project page, repo folders, or a folder full of repos.")
+    ],
     project: ProjectOption = "",
 ) -> None:
     """Add repos to a project and read them."""
@@ -213,7 +244,14 @@ def doctor() -> None:
         out.print(f"{'[green]ok[/green]     ' if ok else '[red]missing[/red]'} {what}  [dim]{escape(note)}[/dim]")
 
     line(True, "Canopy", f"{__version__} on Python {sys.version.split()[0]}, {sys.platform}")
-    line(bool(shutil.which("git")), "git", _version("git") or "Install git.")
+    found = _version("git")
+    number = re.search(r"(\d+)\.(\d+)", found)
+    old = bool(number) and (int(number[1]), int(number[2])) < (2, 31) if number else False
+    line(
+        bool(found) and not old,
+        "git",
+        f"{found} is too old for saved logins. Install 2.31 or newer." if old else found or "Install git.",
+    )
     parser = codegraph.find(folder)
     if not parser:
         npm = shutil.which("npm")

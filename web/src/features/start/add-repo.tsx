@@ -50,8 +50,8 @@ export function AddRepo({ project, onAdded }: Props) {
         </span>
       </label>
       <p id="add-help" className="text-muted mt-2 max-w-[65ch] text-sm">
-        A git address uses the login git already has on this machine. A folder can be one repo or hold many. Canopy works on its own copy
-        and keeps names, paths and links, never the code.
+        A page copied from Bitbucket works too, and a whole Bitbucket project adds all its repos. Private repos use the token saved under
+        Settings, or the login git already has. Canopy works on its own copy and keeps names, paths and links, never the code.
       </p>
       {error && (
         <p role="alert" className="text-root mt-2 max-w-[65ch] wrap-anywhere whitespace-pre-wrap">

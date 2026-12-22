@@ -1,7 +1,7 @@
 """Everything Canopy asks git for.
 
 It works on its own copy and never runs anything that comes with a repo: no hooks, submodules, LFS or diff tools.
-Logins are whatever git on this machine already uses.
+Logins come from the saved hosts, and otherwise from whatever git on this machine already uses.
 """
 
 from __future__ import annotations
@@ -12,8 +12,13 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from canopy import hosts
 from canopy.bundle import Change, Touched, is_test
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 GIT = shutil.which("git") or "git"
 _SAFE = [
@@ -39,14 +44,17 @@ class GitError(Exception):
     """Carries git's own words."""
 
 
-def git(*args: str, cwd: Path | None = None, timeout: int = 600, ok: tuple[int, ...] = (0,)) -> str:
+def git(
+    *args: str, cwd: Path | None = None, timeout: int = 600, ok: tuple[int, ...] = (0,), extra: Mapping[str, str] | None = None
+) -> str:
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if not k.startswith(("GIT_TRACE", "GIT_CURL_VERBOSE"))},  # these print logins
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_LFS_SKIP_SMUDGE": "1",
         "GIT_ALLOW_PROTOCOL": "https:http:ssh:file",
         "GIT_OPTIONAL_LOCKS": "0",
         "LC_ALL": "C",
+        **(extra or {}),
     }
     flags = [part for flag in _SAFE for part in flag.split(" ", 1)]
     try:
@@ -75,11 +83,11 @@ def check_address(address: str) -> str:
     if text and not text.startswith("-") and folder.is_dir():
         return str(folder.resolve())
     if re.match(r"^https?://[^/\s]*:[^/\s]*@", text):
-        raise ValueError("Leave the password or token out of the address. Canopy uses the login git already has.")
+        raise ValueError("Leave the password or token out of the address. Save it with: canopy login, or under Settings.")
     text = re.sub(r"^(https?://)[^/@\s]+@", r"\1", text)  # https://user@host/... is common on Bitbucket
     if not _ADDRESS.match(text) or text.startswith("-"):
         raise ValueError(f"Not a git address or an existing folder: {address.strip() or '(empty)'}")
-    return text
+    return hosts.clone_address(text)
 
 
 def name_of(address: str) -> str:
@@ -107,10 +115,23 @@ def find_repos(folder: Path, depth: int = 3, limit: int = 300) -> list[Path]:
     return found[:limit]
 
 
-def clone(address: str, dest: Path) -> str:
+def _login(host: hosts.Host | None) -> dict[str, str]:
+    """The saved login, and an SSH that fails instead of waiting for an answer nobody can give. Own SSH settings stay."""
+    out = host.env() if host else {}
+    own = os.environ.get("GIT_SSH_COMMAND") or os.environ.get("GIT_SSH")
+    if not own and not git("config", "--get", "core.sshCommand", ok=(0, 1)).strip():
+        out["GIT_SSH_COMMAND"] = "ssh -oBatchMode=yes -oConnectTimeout=20"
+    return out
+
+
+def clone(address: str, dest: Path, host: hosts.Host | None = None) -> str:
     """Copy a repo into `dest`, check out its main line and return that ref."""
     local = Path(address).is_dir()
-    git("clone", "--quiet", "--no-checkout", *(["--shared"] if local else []), "--", address, str(dest), timeout=1800)
+    shared, extra = (["--shared"], None) if local else ([], _login(host))
+    try:
+        git("clone", "--quiet", "--no-checkout", *shared, "--", address, str(dest), timeout=1800, extra=extra)
+    except GitError as err:
+        raise GitError(hosts.explain(str(err), address, host)) from None
     if local:
         git("fetch", "--quiet", "origin", "+refs/remotes/origin/*:refs/remotes/up/*", cwd=dest, ok=(0, 1, 128))
     ref = _main_line(dest, Path(address) if local else None)

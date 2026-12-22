@@ -16,8 +16,10 @@ from canopy.bundle import Bundle
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from canopy.hosts import Host
 
-def read(name: str, address: str, home: Path, say: Callable[[str], None] = lambda _: None) -> Bundle:
+
+def read(name: str, address: str, home: Path, say: Callable[[str], None] = lambda _: None, host: Host | None = None) -> Bundle:
     command = codegraph.find(home)
     if not command:
         say("Installing the code parser (only the first time)")
@@ -26,14 +28,17 @@ def read(name: str, address: str, home: Path, say: Callable[[str], None] = lambd
     work.mkdir(parents=True, exist_ok=True)
     place = Path(tempfile.mkdtemp(prefix="read-", dir=work))
     try:
-        return _read(name, address, place / "repo", (command, home), say)
+        copy = place / "repo"
+        say("Copying the repo")
+        ref = git.clone(address, copy, host)
+        return _read(name, address, copy, ref, (command, home), say)
     finally:
         _remove(place)
 
 
-def _read(name: str, address: str, copy: Path, tool: tuple[str, Path], say: Callable[[str], None]) -> Bundle:
-    say("Copying the repo")
-    ref = git.clone(address, copy)
+def _read(  # noqa: PLR0913, PLR0917 - one step after the other
+    name: str, address: str, copy: Path, ref: str, tool: tuple[str, Path], say: Callable[[str], None]
+) -> Bundle:
     commit = git.commit_of(copy, ref)
     bundle = Bundle(name, commit, git.short(ref), datetime.now(UTC).isoformat(timespec="seconds"), "")
     say("Reading the code")

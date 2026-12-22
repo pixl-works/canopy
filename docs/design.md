@@ -1,6 +1,6 @@
 # Canopy design
 
-Version 0.2.4 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The [guide](guide.md) covers how to use it.
+Version 0.3.0 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The [guide](guide.md) covers how to use it.
 
 ## What it is
 A free, self-hosted map of code across many repos, with three jobs of equal weight:
@@ -80,7 +80,7 @@ The numbers are in the [guide](guide.md#does-it-save-tokens), with the cases whe
 - That whole tasks get cheaper for agents. On 18 Django bugs they did not, see the [guide](guide.md#whole-coding-tasks). Finding code did get cheaper, with one agent and one model.
 - That the verdicts predict real conflicts. They show links.
 - That reach says how bad a mistake is.
-- Reading private repos from Bitbucket Data Center or through a company proxy.
+- Reading private repos from a real Bitbucket Data Center or through a company proxy. The tests use a stand-in for Bitbucket.
 - How complete Scala is. Its functions and links are read, its routes are not.
 
 ## Next

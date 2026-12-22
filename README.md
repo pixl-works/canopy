@@ -22,7 +22,7 @@ Changing GET /articles/{} can reach 4 places
 
 [![ci](https://github.com/pixl-works/canopy/actions/workflows/ci.yml/badge.svg)](https://github.com/pixl-works/canopy/actions/workflows/ci.yml)
 
-> v0.2.4, early · [Apache-2.0](https://github.com/pixl-works/canopy/blob/main/LICENSE) · Linux, macOS and Windows
+> v0.3.0, early · [Apache-2.0](https://github.com/pixl-works/canopy/blob/main/LICENSE) · Linux, macOS and Windows
 
 The same question on the page, which `canopy serve` opens in your browser:
 
@@ -38,13 +38,19 @@ The same question on the page, which `canopy serve` opens in your browser:
 You need git, [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer.
 
 ```bash
-uv tool install https://github.com/pixl-works/canopy/releases/download/v0.2.4/canopy_codegraph-0.2.4-py3-none-any.whl
+uv tool install https://github.com/pixl-works/canopy/releases/download/v0.3.0/canopy_codegraph-0.3.0-py3-none-any.whl
 canopy doctor     # checks the machine and fetches the code parser once (about 300 MB)
 canopy demo       # reads three small public repos that share one API
 canopy serve      # opens http://localhost:7117
 ```
 
-Your own repos go in with `canopy add ~/code/shop-api ~/code/shop-web`. It takes folders and git addresses.
+Your own repos go in with `canopy add ~/code/shop-api ~/code/shop-web`. It takes folders, git addresses and pages
+copied from Bitbucket. For private repos, save an access token first:
+
+```bash
+canopy login https://bitbucket.example.com     # asks for the token, or use Settings on the page
+canopy add https://bitbucket.example.com/projects/SHOP     # every repo of that project
+```
 
 Coding agents can ask too, over MCP. For Claude Code:
 

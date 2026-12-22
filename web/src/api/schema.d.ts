@@ -21,6 +21,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Logins */
+        get: operations["logins_api_hosts_get"];
+        put?: never;
+        /** Login */
+        post: operations["login_api_hosts_post"];
+        /** Logout */
+        delete: operations["logout_api_hosts_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -425,6 +444,20 @@ export interface components {
             /** Test */
             test: boolean;
         };
+        /**
+         * HostRow
+         * @description A saved login, without its token.
+         */
+        HostRow: {
+            /** Address */
+            address: string;
+            /** Ca */
+            ca: string;
+            /** Kind */
+            kind: string;
+            /** User */
+            user: string;
+        };
         /** LinkedRoute */
         LinkedRoute: {
             /** Callers */
@@ -441,6 +474,14 @@ export interface components {
             repo: string;
             /** Sure */
             sure: boolean;
+        };
+        /** Login */
+        Login: {
+            host: components["schemas"]["HostRow"];
+            /** Said */
+            said: string;
+            /** Tested */
+            tested: boolean;
         };
         /**
          * Look
@@ -522,6 +563,26 @@ export interface components {
         Named: {
             /** Name */
             name: string;
+        };
+        /** NewLogin */
+        NewLogin: {
+            /** Address */
+            address: string;
+            /**
+             * Ca
+             * @default
+             */
+            ca: string;
+            /**
+             * Token
+             * Format: password
+             */
+            token: string;
+            /**
+             * User
+             * @default
+             */
+            user: string;
         };
         /** Options */
         Options: {
@@ -707,6 +768,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    logins_api_hosts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostRow"][];
+                };
+            };
+        };
+    };
+    login_api_hosts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLogin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Login"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_api_hosts_delete: {
+        parameters: {
+            query: {
+                address: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

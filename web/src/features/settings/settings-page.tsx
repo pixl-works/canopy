@@ -6,6 +6,7 @@ import { AddRepo } from '@/features/start/add-repo'
 import { SourceRow } from '@/features/start/source-row'
 import { type Theme, keptTheme, setTheme } from '@/lib/theme'
 import { Segments } from '@/ui/segments'
+import { GitHosts } from './git-hosts'
 import { Hotspots } from './hotspots'
 import { Projects } from './projects'
 import { Section } from './section'
@@ -40,6 +41,9 @@ export function SettingsPage({ project }: { project: Project }) {
           </ul>
           <AddRepo project={() => Promise.resolve(project.key)} />
         </section>
+        <Section id="git-hosts" title="Git hosts">
+          <GitHosts />
+        </Section>
         <Section title="Places where order matters">
           <Hotspots key={project.key} project={project} />
         </Section>
