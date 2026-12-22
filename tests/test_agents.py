@@ -158,6 +158,10 @@ async def test_it_says_when_a_listed_file_was_edited_since(canopy: Canopy, tmp_p
     work = on_disk(canopy, tmp_path)
     question = "what breaks if I change load_user?"
     assert "Edited since" not in agents.describe(canopy, "shop", question)
+    for name in ("src/users.py", "src/store.py"):
+        file = work / name
+        file.write_bytes(file.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert "Edited since" not in agents.describe(canopy, "shop", question), "other line endings are not an edit"
     (work / "src/users.py").write_text("two\n")
     (work / "tests/test_users.py").write_text("two\n")
     text = agents.describe(canopy, "shop", question)

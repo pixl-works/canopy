@@ -85,13 +85,14 @@ def _edited(graph: Graph, places: dict[str, Path], shown: Iterable[tuple[str, st
     found = []
     for repo, paths in wanted.items():
         if repo in places and commits.get(repo):
+            # Windows checkouts often differ from the commit in their line endings only. Counting lines sees through that.
+            how = ("--numstat", "-z", "--no-renames", "--ignore-cr-at-eol", "--no-ext-diff", "--no-textconv")
             try:
-                now = git.git(
-                    "diff", "--name-only", "--no-ext-diff", "--no-textconv", commits[repo], cwd=places[repo], timeout=20
-                )
+                now = git.git("diff", *how, commits[repo], "--", *sorted(paths), cwd=places[repo], timeout=20)
             except git.GitError:
                 continue
-            found += sorted(paths & set(now.splitlines()))
+            changed = [row.split("\t", 2) for row in now.split("\0") if row.count("\t") >= 2]
+            found += [path for added, gone, path in changed if (added, gone) != ("0", "0")]
     return f"Edited since the map was read, so lines may have moved: {_some(found, 8)}" if found else ""
 
 
