@@ -18,7 +18,7 @@ export function ParallelPage({ project, wanted, onCompare }: Props) {
   const amount = Object.keys(body.plans).length + body.changes.length
   const { data, error, isFetching } = useQuery(parallelQuery(project.key, project.version, body))
   return (
-    <main className="overflow-auto">
+    <main className="relative overflow-auto">
       <div className="page">
         <h2 className="text-2xl">Which work can run side by side?</h2>
         <p className="text-muted mt-2 max-w-[65ch]">

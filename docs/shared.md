@@ -51,8 +51,8 @@ People appear in the list after their first sign-in. Until somebody gives them a
 | Role in a project | May |
 |---|---|
 | Look and ask | See the map, ask, compare work, make a key for a coding agent |
-| Manage repos | Also add, read and remove repos, and save git tokens |
-| Admin | Also give roles, allow the model, delete the project |
+| Manage repos | Also add, read and remove repos |
+| Admin | Also save git tokens, give roles, allow the model, delete the project |
 
 Admins of the whole Canopy may do everything everywhere and create projects.
 

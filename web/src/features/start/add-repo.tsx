@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
-import { useAddRepo } from '@/api/queries'
+import { useQuery } from '@tanstack/react-query'
+import { meQuery, useAddRepo } from '@/api/queries'
 
 interface Props {
   /** The project to add to. On the very first start it is made on the way. */
@@ -12,6 +13,7 @@ export function AddRepo({ project, onAdded }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const add = useAddRepo()
+  const { data: me } = useQuery(meQuery)
 
   const send = async (event: FormEvent) => {
     event.preventDefault()
@@ -33,13 +35,13 @@ export function AddRepo({ project, onAdded }: Props) {
   return (
     <form onSubmit={(event) => void send(event)}>
       <label className="block">
-        <b className="mb-1.5 block">Repo or folder</b>
+        <b className="mb-1.5 block">{me?.shared ? 'Repo' : 'Repo or folder'}</b>
         <span className="flex flex-wrap gap-2.5">
           <input
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             className="field w-auto min-w-0 flex-[1_1_280px]"
-            placeholder="https://git.example.com/shop/api.git or ~/code"
+            placeholder={me?.shared ? 'https://git.example.com/shop/api.git' : 'https://git.example.com/shop/api.git or ~/code'}
             autoCapitalize="off"
             spellCheck={false}
             aria-describedby="add-help"
@@ -50,8 +52,11 @@ export function AddRepo({ project, onAdded }: Props) {
         </span>
       </label>
       <p id="add-help" className="text-muted mt-2 max-w-[65ch] text-sm">
-        A page copied from Bitbucket works too, and a whole Bitbucket project adds all its repos. Private repos use the token saved under
-        Settings, or the login git already has. Canopy works on its own copy and keeps names, paths and links, never the code.
+        A page copied from Bitbucket works too, and a whole Bitbucket project adds all its repos.{' '}
+        {me?.shared
+          ? 'Private repos need a token, which an admin of this project saves under Git hosts.'
+          : 'Private repos use the token saved under Settings, or the login git already has.'}{' '}
+        Canopy works on its own copy and keeps names, paths and links, never the code.
       </p>
       {error && (
         <p role="alert" className="text-root mt-2 max-w-[65ch] wrap-anywhere whitespace-pre-wrap">

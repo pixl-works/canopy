@@ -10,7 +10,7 @@ import { ChangeRow } from './change-row'
 export function ChangesPage({ project }: { project: Project }) {
   const { data, error, refetch } = useQuery(changesQuery(project.key, project.version))
   return (
-    <main className="overflow-auto">
+    <main className="relative overflow-auto">
       <div className="page">
         <h2 className="text-2xl">Open changes</h2>
         <p className="text-muted mt-2 max-w-[68ch]">

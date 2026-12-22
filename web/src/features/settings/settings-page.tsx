@@ -29,7 +29,7 @@ export function SettingsPage({ project }: { project: Project }) {
   const admin = project.role === 'admin'
   const manage = admin || project.role === 'manage'
   return (
-    <main className="overflow-auto">
+    <main className="relative overflow-auto">
       <div className="page max-w-[820px]">
         <h2 className="text-2xl">Settings</h2>
         <section className="mt-7">

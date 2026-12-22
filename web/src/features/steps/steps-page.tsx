@@ -20,7 +20,7 @@ interface Props {
 export function StepsPage({ project, question, onAsk }: Props) {
   const { data: answer, error } = useQuery(askQuery(project.key, project.version, question))
   return (
-    <main className="overflow-auto">
+    <main className="relative overflow-auto">
       <div className="mx-auto max-w-[1500px] px-[18px] pb-20 min-[900px]:px-8">
         <div className="max-w-[640px] pt-2">
           <AskBox

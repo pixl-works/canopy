@@ -7,7 +7,7 @@ export function Reading({ project }: { project: Project }) {
   const some = project.sources.length > 0
   const manage = project.role !== 'look'
   return (
-    <main className="overflow-auto">
+    <main className="relative overflow-auto">
       <div className="page max-w-[760px]">
         <h2 className="text-2xl">{some ? 'Reading your code' : 'This project has no repos yet'}</h2>
         <p className="text-muted mt-2 max-w-[60ch]">
