@@ -114,6 +114,47 @@ const d = () => api(unknown(p), 'DELETE')
     }
 
 
+def test_calls_through_the_helpers_of_a_repo() -> None:
+    client = """
+const WRITE_METHOD = 'POST'
+export function isReadPath(path: string): boolean {
+  return path.startsWith('/api/')
+}
+export async function readJson<T>(path: string, options?: Options): Promise<T> {
+  const fetchImpl = options?.fetchImpl ?? ((url, init) => globalThis.fetch(url, init))
+  return fetchImpl(path, { signal: options?.signal })
+}
+async function send(path: string, text: string): Promise<Result> {
+  const init: RequestInit = { method: WRITE_METHOD, body: text }
+  return fetch(path, init)
+}
+export async function save(path: string, body?: unknown): Promise<Result> {
+  return send(path, encode(body))
+}
+export const remove = async (url: string) => request(url, { method: 'DELETE' })
+export function show(path: string) {
+  return render(path)
+}
+"""
+    page = """
+const ORDERS = '/api/orders'
+const a = await readJson<Order[]>(ORDERS, { signal })
+const b = await save(`/api/orders/${encodeURIComponent(id)}/close`, body)
+const c = remove('/api/orders/7')
+const d = isReadPath('/api/nothing')
+const e = show('/orders')
+"""
+    own = contracts.senders({"client.ts": client, "page.ts": page})
+    assert own == {"readJson": "", "send": "POST", "save": "POST", "remove": "DELETE"}
+    _, called = contracts.javascript(page, "page.ts", {}, own)
+    assert sorted((c.method, contracts.clean(c.path)) for c in called) == [
+        ("DELETE", "/api/orders/7"),
+        ("GET", "/api/orders"),
+        ("POST", "/api/orders/{}/close"),
+    ]
+    assert not contracts.javascript(client, "client.ts", {}, own)[1]
+
+
 def test_a_helper_knows_its_own_names_only() -> None:
     def paths(text: str) -> list[str]:
         return [c.path for c in sorted(contracts.javascript(text, "a.ts")[1], key=lambda c: (c.line, c.path))]

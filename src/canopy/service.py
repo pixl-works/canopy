@@ -116,9 +116,14 @@ class Canopy:
         found = self.hosts_of(project).of(address)
         return found or (Host("/".join(address.split("/")[:3]), "") if self.setup and address.startswith("http") else None)
 
-    def read(self, project: str, key: str) -> Source:
-        """Read one repo. Never raises: the state and the raw error end up in the source."""
+    def read(self, project: str, key: str, changed: bool = False) -> Source:
+        """Read one repo. Never raises: the state and the raw error end up in the source.
+
+        With `changed`, a repo whose main line has not moved keeps its map.
+        """
         source = self.store.source(project, key)
+        known = self.store.commit(project, key) if changed and source.state == "ready" else ""
+        before = source.note
 
         def say(step: str) -> None:
             source.state, source.note = "reading", step
@@ -126,9 +131,13 @@ class Canopy:
 
         try:
             say("Starting")
-            bundle = read(source.name, source.address, self.store.folder, say, self._host_for(project, source.address))
-            self.store.save_bundle(project, key, bundle)
-            source.state, source.note, source.read_at = "ready", " ".join(bundle.notes), bundle.read_at
+            bundle = read(source.name, source.address, self.store.folder, say, self._host_for(project, source.address), known)
+            if bundle:
+                self.store.save_bundle(project, key, bundle)
+                source.note, source.read_at = " ".join(bundle.notes), bundle.read_at
+            else:
+                source.note = before
+            source.state = "ready"
         except Exception as err:  # noqa: BLE001 - runs in the background, so nothing else would show it
             source.state, source.note = "failed", str(err) or type(err).__name__
         with contextlib.suppress(KeyError):  # removed while it was being read

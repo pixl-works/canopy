@@ -19,7 +19,15 @@ if TYPE_CHECKING:
     from canopy.hosts import Host
 
 
-def read(name: str, address: str, home: Path, say: Callable[[str], None] = lambda _: None, host: Host | None = None) -> Bundle:
+def read(  # noqa: PLR0913, PLR0917 - each one is simple
+    name: str,
+    address: str,
+    home: Path,
+    say: Callable[[str], None] = lambda _: None,
+    host: Host | None = None,
+    known: str = "",
+) -> Bundle | None:
+    """Read one repo. Nothing comes back when its main line is still at the `known` commit."""
     command = codegraph.find(home)
     if not command:
         say("Installing the code parser (only the first time)")
@@ -31,6 +39,8 @@ def read(name: str, address: str, home: Path, say: Callable[[str], None] = lambd
         copy = place / "repo"
         say("Copying the repo")
         ref = git.clone(address, copy, host)
+        if known and git.commit_of(copy, ref) == known:
+            return None
         return _read(name, address, copy, ref, (command, home), say)
     finally:
         _remove(place)

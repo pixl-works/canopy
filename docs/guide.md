@@ -7,6 +7,7 @@ The [README](https://github.com/pixl-works/canopy#readme) shows what Canopy is f
 ```sh
 canopy add ~/code/shop-api ~/code/shop-web
 canopy read                    # read them again after larger changes
+canopy read --all --changed    # every project, but only repos whose main line has moved: made for a timer
 ```
 
 `canopy add` takes a git address, a page copied from Bitbucket or GitHub, a whole Bitbucket project, a repo folder, or a folder full of repos. With `--project NAME` you keep separate sets of repos apart. They never mix.

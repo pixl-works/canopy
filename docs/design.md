@@ -1,6 +1,6 @@
 # Canopy design
 
-Version 0.3.0 runs on one person's machine or, with a login, for a team. This page says what is built, why it is built this way, and what comes next. The [guide](guide.md) covers how to use it.
+Version 0.3.1 runs on one person's machine or, with a login, for a team. This page says what is built, why it is built this way, and what comes next. The [guide](guide.md) covers how to use it.
 
 ## What it is
 A free, self-hosted map of code across many repos, with three jobs of equal weight:

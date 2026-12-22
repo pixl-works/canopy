@@ -166,15 +166,19 @@ def add(
         else canopy.store.add_project("My code")
     )
     keys = [source.key for address in addresses for source in canopy.add(key, address)]
-    _read(canopy, key, keys)
+    _read(canopy, [(key, repo) for repo in keys])
 
 
 @app.command()
-def read(project: ProjectOption = "") -> None:
+def read(
+    project: ProjectOption = "",
+    changed: Annotated[bool, typer.Option("--changed", help="Only repos whose main line has moved since.")] = False,
+    everything: Annotated[bool, typer.Option("--all", help="Every project.")] = False,
+) -> None:
     """Read every repo of a project again."""
     canopy = _canopy()
-    key = _pick(canopy, project)
-    _read(canopy, key, [s.key for s in canopy.store.sources(key)])
+    projects = list(canopy.store.projects()) if everything else [_pick(canopy, project)]
+    _read(canopy, [(key, source.key) for key in projects for source in canopy.store.sources(key)], changed)
 
 
 @app.command()
@@ -182,17 +186,19 @@ def demo() -> None:
     """Fill a project called Demo with three public repos that share one API."""
     canopy = _canopy()
     key = canopy.store.add_project("Demo")
-    _read(canopy, key, [source.key for address in DEMO for source in canopy.add(key, address)])
+    _read(canopy, [(key, source.key) for address in DEMO for source in canopy.add(key, address)])
 
 
-def _read(canopy: Canopy, project: str, keys: list[str]) -> None:
+def _read(canopy: Canopy, repos: list[tuple[str, str]], changed: bool = False) -> None:
     failed = 0
-    for key in keys:
-        start = time.monotonic()
+    for project, key in repos:
+        start, before = time.monotonic(), canopy.store.commit(project, key) if changed else ""
         with err.status(f"Reading {escape(key)}"):
-            source = canopy.read(project, key)
+            source = canopy.read(project, key, changed)
         good = source.state == "ready"
         failed += not good
+        if good and changed and canopy.store.commit(project, key) == before:
+            continue  # nothing new, so nothing to say
         text = f"{time.monotonic() - start:.0f} s. {source.note}".strip() if good else source.note
         out.print(f"{'[green]read[/green]  ' if good else '[red]failed[/red]'} {escape(source.name)}  {escape(text)}")
     if failed:

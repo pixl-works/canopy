@@ -157,6 +157,11 @@ class Store:
             self.source(project, key)
             _write(self.place(project) / key / "bundle.gz", bundle.dump())
 
+    def commit(self, project: str, key: str) -> str:
+        """The commit a repo was read at, or nothing."""
+        place = self.place(project) / key / "bundle.gz"
+        return Bundle.load(place.read_bytes()).commit if place.exists() else ""
+
     def bundles(self, project: str) -> list[Bundle]:
         return [Bundle.load(path.read_bytes()) for path in sorted(self.place(project).glob("*/bundle.gz"))]
 

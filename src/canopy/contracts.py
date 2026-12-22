@@ -73,14 +73,53 @@ _NEST_VERB = re.compile(
     r"@(Get|Post|Put|Patch|Delete)\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?\s*\)(?:\s*@\w+\([^)]*\))*\s*(?:async\s+)?(\w+)\s*\("
 )
 _SERVERS = {"app", "server", "fastify", "router"}
+# export async function readJson(path: string, ...) or const readJson = async (url: string, ...) =>
+_JS_SENDER = re.compile(
+    r"\b(?:function[ \t]+([\w$]+)[ \t]*(?:<[^({]*>)?|(?:const|let)[ \t]+([\w$]+)[ \t]*=[ \t]*(?:async[ \t]*)?(?:<[^({]*>)?)"
+    r"\(\s*(path|pathname|url|uri|endpoint|route|href|address)\b"
+)
+_JS_NEXT = re.compile(r"^(?:export\b|(?:async[ \t]+)?function\b|const\b|let\b|class\b)", re.M)
 
 
 def _looks_like_path(text: str) -> bool:
     return bool(re.match(r"^(https?://[^/]+|\$\{[^}]*\})?/[\w{$:\[-]", text)) and " " not in re.sub(r"\$\{[^}]*\}", "", text)
 
 
-def javascript(text: str, file: str, settings: dict[str, str] | None = None) -> tuple[list[Served], list[Called]]:
+def senders(sources: dict[str, str]) -> dict[str, str]:
+    """A repo's own helpers that send a request to the address they are given, with the method they always use.
+
+    Many front ends never call `fetch` in a page but `readJson('/api/orders')`. A helper counts when its first parameter is
+    an address and it hands that on to something that sends, or to another such helper.
+    """
+    bodies: dict[str, tuple[str, str, str]] = {}
+    for text in sources.values():
+        for m in _JS_SENDER.finditer(text):
+            stop = _JS_NEXT.search(text, m.end())
+            bodies[m[1] or m[2]] = (m[3], text[m.end() : stop.start() if stop else None], text)
+    found: dict[str, str] = {}
+    while True:
+        known = "|".join(map(re.escape, sorted(found)))
+        sends = rf"(?<![\w$])({known + '|' if known else ''}\w*(?:[Ff]etch|[Rr]equest|axios)\w*)\s*(?:<[^;(]*?>)?\(\s*"
+        new = dict[str, str]()
+        for name, (given, body, text) in bodies.items():
+            hit = re.search(rf"{sends}{given}\b", body) if name not in found else None
+            if hit:
+                kept = re.search(r"\bmethod\s*:\s*([\w$]+)\b(?!\s*\()", body)
+                constant = re.search(rf"\b{re.escape(kept[1])}\s*(?::[^=\n]*)?=\s*['\"]({_VERB})['\"]", text) if kept else None
+                written = re.search(rf"\bmethod\s*:\s*['\"]({_VERB})['\"]", body)
+                new[name] = written[1] if written else constant[1] if constant else found.get(hit[1], "")
+        if not new:
+            return found
+        found |= new
+
+
+def javascript(
+    text: str, file: str, settings: dict[str, str] | None = None, own: dict[str, str] | None = None
+) -> tuple[list[Served], list[Called]]:
     served, called, taken = list[Served](), list[Called](), set[int]()
+    own = {name: method for name, method in (own or {}).items() if name in text}
+    names_of_own = "|".join(map(re.escape, sorted(own)))
+    helped = re.finditer(rf"(?<![\w$])({names_of_own})\s*(?:<[^;(]*?>)?\(\s*(?=[`'\"\w$(])", text) if own else ()
     for m in _JS_SERVER.finditer(text):
         if m[3].startswith("/"):
             served.append(Served(m[2].upper(), clean(m[3]), "", file, line_of(text, m.start())))
@@ -91,7 +130,7 @@ def javascript(text: str, file: str, settings: dict[str, str] | None = None) -> 
             path = clean(join(prefix[1] or "", m[2] or ""))
             served.append(Served(m[1].upper(), path, m[3], file, line_of(text, m.start(3))))
     names = js_addresses.Addresses(text, settings or {})
-    for m in [*_JS_VERB.finditer(text), *_JS_PLAIN.finditer(text)]:
+    for m in [*helped, *_JS_VERB.finditer(text), *_JS_PLAIN.finditer(text)]:
         if m.end() in taken or m[1] in _SERVERS:
             continue
         code = js_addresses.argument(text, m.end())
@@ -100,6 +139,8 @@ def javascript(text: str, file: str, settings: dict[str, str] | None = None) -> 
                 continue
             after = m.end() + len(code)
             method = m[2].upper() if m.re is _JS_VERB else _js_method(m[1], text[after : after + 240])
+            if method == "GET" and m.re not in (_JS_VERB, _JS_PLAIN):
+                method = own[m[1]] or method
             called.append(Called(method, clean(path), file, line_of(text, m.start())))
             taken.add(m.end())
     return served, called
@@ -351,12 +392,11 @@ def scan(root: Path, bundle: Bundle) -> None:
             operations += openapi(file)
         elif file.stat().st_size <= MAX_FILE and file.suffix in (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".java", ".kt"):
             sources[path] = file.read_text("utf-8", "replace")
-    settings = js_addresses.shared(
-        {p: t for p, t in sources.items() if not p.endswith((".py", ".java", ".kt")) and not is_test(p)}
-    )
+    pages = {p: t for p, t in sources.items() if not p.endswith((".py", ".java", ".kt")) and not is_test(p)}
+    settings, own = js_addresses.shared(pages), senders(pages)
     for path, text in sources.items():
         if not path.endswith(".py"):
-            one, two = java(text, path) if path.endswith((".java", ".kt")) else javascript(text, path, settings)
+            one, two = java(text, path) if path.endswith((".java", ".kt")) else javascript(text, path, settings, own)
             served += one
             called += two
     routes, calls = python_routes.scan({p: t for p, t in sources.items() if p.endswith(".py")})

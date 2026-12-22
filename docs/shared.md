@@ -7,8 +7,8 @@ It was tested with a stand-in login provider, a stand-in Bitbucket and a contain
 ## 1. Build the image
 
 ```sh
-podman build -t registry.example.com/team/canopy:0.3.0 .
-podman push registry.example.com/team/canopy:0.3.0
+podman build -t registry.example.com/team/canopy:0.3.1 .
+podman push registry.example.com/team/canopy:0.3.1
 ```
 
 Behind a company mirror, name your own base images: `--build-arg NODE_IMAGE=... --build-arg PYTHON_IMAGE=...`. The build also fetches packages from PyPI, npm and Debian. The code parser is part of the image, so the running container fetches nothing.

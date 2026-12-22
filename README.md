@@ -22,7 +22,7 @@ Changing GET /articles/{} can reach 4 places
 
 [![ci](https://github.com/pixl-works/canopy/actions/workflows/ci.yml/badge.svg)](https://github.com/pixl-works/canopy/actions/workflows/ci.yml)
 
-> v0.3.0, early · [Apache-2.0](https://github.com/pixl-works/canopy/blob/main/LICENSE) · Linux, macOS and Windows
+> v0.3.1, early · [Apache-2.0](https://github.com/pixl-works/canopy/blob/main/LICENSE) · Linux, macOS and Windows
 
 The same question on the page, which `canopy serve` opens in your browser:
 
@@ -38,7 +38,7 @@ The same question on the page, which `canopy serve` opens in your browser:
 You need git, [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer.
 
 ```bash
-uv tool install https://github.com/pixl-works/canopy/releases/download/v0.3.0/canopy_codegraph-0.3.0-py3-none-any.whl
+uv tool install https://github.com/pixl-works/canopy/releases/download/v0.3.1/canopy_codegraph-0.3.1-py3-none-any.whl
 canopy doctor     # checks the machine and fetches the code parser once (about 300 MB)
 canopy demo       # reads three small public repos that share one API
 canopy serve      # opens http://localhost:7117

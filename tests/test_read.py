@@ -51,3 +51,13 @@ def test_two_repos_become_one_map(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     found = json.loads(cli.invoke(app, ["ask", "what breaks if I change load_user", "--json"]).stdout)
     assert [hit["name"] for hit in found["hits"]] == ["get_user", "fetchUser", "showProfile"]
     assert list((tmp_path / "home/work").iterdir()) == [], "the copies must be gone"
+
+    assert cli.invoke(app, ["read", "--all", "--changed"]).stdout == "", "nothing moved, so nothing is read"
+    write(tmp_path / "code/web", "src/list.ts", "import { fetchUser } from './api'\nexport const first = () => fetchUser('1')\n")
+    run(tmp_path / "code/web", "add", ".")
+    run(tmp_path / "code/web", "commit", "-qm", "second")
+    again = cli.invoke(app, ["read", "--all", "--changed"]).stdout
+    assert "web" in again
+    assert "api" not in again
+    found = json.loads(cli.invoke(app, ["ask", "who uses fetchUser", "--json"]).stdout)
+    assert {hit["name"] for hit in found["hits"]} == {"showProfile", "first"}
