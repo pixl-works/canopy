@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { type Answer, type MapData, type Project } from '@/api/types'
 import { AnswerView } from '@/features/ask/answer-view'
+import { Explain } from '@/features/ask/explain'
 import { FileCard } from '@/features/cards/file-card'
 import { RepoCard } from '@/features/cards/repo-card'
 import { IconButton } from '@/ui/icon-button'
@@ -38,7 +39,24 @@ function Content({ project, map, looking, answer, error, onLook, onFocus, pickFi
   if (looking.q) {
     if (error) return <Failure error={error} />
     if (!answer) return <p className="text-muted">Looking it up</p>
-    return <AnswerView key={answer.q} project={project.key} answer={answer} onAsk={ask} onFocus={onFocus} />
+    const words = project.model && (
+      <Explain
+        key={looking.q}
+        project={project.key}
+        version={project.version}
+        question={looking.q}
+        model={project.model}
+        first={answer.loose}
+        onAsk={ask}
+      />
+    )
+    return (
+      <>
+        {answer.loose && words}
+        <AnswerView key={answer.q} project={project.key} answer={answer} onAsk={ask} onFocus={onFocus} />
+        {!answer.loose && words}
+      </>
+    )
   }
   if (looking.file) {
     const split = looking.file.indexOf(':')

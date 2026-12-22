@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from canopy import ask, decide, git, hosts, review
+from canopy import model as models
 from canopy.access import Box
 from canopy.graph import Graph
 from canopy.hosts import Host, HostError, Hosts
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
     from canopy.access import Setup
     from canopy.rows import Suggestion
-    from canopy.shapes import Answer, ChangeList, FileInfo, HostRow, Login, MapData, MapFile, MapRepo, Parallel
+    from canopy.shapes import Answer, ChangeList, FileInfo, HostRow, Login, MapData, MapFile, MapRepo, ModelRow, Parallel, Told
     from canopy.store import Source, Store
 
 CHANGES = 60  # more open changes than this are cut, newest first
@@ -135,6 +136,54 @@ class Canopy:
         except KeyError:
             pass  # removed while it was being read
         return source
+
+    # ---- the model ----
+
+    def _model(self) -> models.Model | None:
+        return self.setup.model if self.setup else models.load(self.store.folder)
+
+    def model(self) -> ModelRow:
+        found = self._model()
+        fixed = self.setup is not None or models.from_env() is not None
+        return {"name": found.name if found else "", "address": found.address if found else "", "fixed": fixed}
+
+    def _changeable(self) -> None:
+        if self.model()["fixed"]:
+            raise ValueError(
+                "Whoever runs this Canopy sets the model, with CANOPY_MODEL_URL, CANOPY_MODEL_NAME and CANOPY_MODEL_KEY."
+            )
+
+    def set_model(self, address: str, name: str, key: str = "", ca: str = "") -> ModelRow:
+        """Ask the model one tiny thing first. If that fails, nothing is saved."""
+        self._changeable()
+        if ca and not Path(ca).expanduser().is_file():
+            raise ValueError(f"There is no certificate file at {ca}.")
+        secret = key.strip()
+        if not secret.isprintable() or " " in secret:
+            raise ValueError("This does not look like a key. Paste it without spaces or line breaks.")
+        file = str(Path(ca).expanduser().resolve()) if ca else ""
+        new = models.Model(*models.clean(address, name), secret, file)
+        models.attempt(new)
+        models.save(self.store.folder, new)
+        return self.model()
+
+    def drop_model(self) -> None:
+        self._changeable()
+        models.save(self.store.folder, None)
+
+    def model_for(self, project: str) -> models.Model | None:
+        """On a shared Canopy an admin of the project has to allow it first, because names then leave the house."""
+        allowed = self.setup is None or self.store.options(project).get("model") is True
+        return self._model() if allowed else None
+
+    def allow_model(self, project: str, on: bool) -> None:
+        self.store.set_options(project, model=on)
+
+    def explain(self, project: str, question: str) -> Told:
+        found = self.model_for(project)
+        if not found:
+            raise ValueError("No model is connected for this project. See Settings.")
+        return models.explain(self, project, found, question)
 
     # ---- answers ----
 

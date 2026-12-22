@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from canopy import model as models
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -48,6 +50,7 @@ class Setup:
     admins: frozenset[str] = frozenset()
     git_hosts: tuple[str, ...] = ()
     hours: int = 10
+    model: models.Model | None = None
 
     @property
     def secure(self) -> bool:
@@ -78,6 +81,10 @@ def setup(env: Mapping[str, str] = os.environ) -> Setup:
         wrong.append("CANOPY_LOGIN_ISSUER has to name your own tenant. Otherwise people of any company could sign in.")
     if got["CANOPY_SECRET"] and len(got["CANOPY_SECRET"]) < 32:
         wrong.append("CANOPY_SECRET is too short. Make one with: openssl rand -hex 32")
+    try:
+        found = models.from_env(env)
+    except ValueError as err:
+        wrong.append(f"CANOPY_MODEL_URL and CANOPY_MODEL_NAME: {err}")
     if wrong:
         raise ValueError("A shared Canopy needs its settings from the environment.\n" + "\n".join(wrong))
     return Setup(
@@ -89,6 +96,7 @@ def setup(env: Mapping[str, str] = os.environ) -> Setup:
         admins=frozenset(_list(env.get("CANOPY_ADMINS", ""))),
         git_hosts=tuple(a.rstrip("/") for a in _list(env.get("CANOPY_GIT_HOSTS", ""))),
         hours=int(env.get("CANOPY_SESSION_HOURS") or 10),
+        model=found,
     )
 
 

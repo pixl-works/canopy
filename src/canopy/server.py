@@ -21,7 +21,6 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, SecretStr
 from starlette.exceptions import HTTPException
-from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import Scope
 
 from canopy import __version__, codegraph, decide, shapes
@@ -72,6 +71,21 @@ class Options(BaseModel):
 class Role(BaseModel):
     person: str = Field(min_length=1, max_length=300)
     role: str = Field(default="", max_length=20)
+
+
+class NewModel(BaseModel):
+    address: str = Field(min_length=1, max_length=500)
+    name: str = Field(default="", max_length=200)
+    key: SecretStr = Field(default=SecretStr(""), max_length=4000)
+    ca: str = Field(default="", max_length=500)
+
+
+class Allowed(BaseModel):
+    on: bool
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
 
 
 class Admin(BaseModel):
@@ -179,7 +193,10 @@ def create_app(folder: Path, setup: Setup | None = None) -> FastAPI:
 
     app = FastAPI(title="Canopy", version=__version__, lifespan=life)
     if setup and people:
-        from canopy import signin  # noqa: PLC0415 - needs libraries that only the shared Canopy installs
+        # These need libraries that only a shared Canopy installs.
+        from starlette.middleware.sessions import SessionMiddleware  # noqa: PLC0415
+
+        from canopy import signin  # noqa: PLC0415
 
         app.add_middleware(
             SessionMiddleware,
@@ -208,6 +225,7 @@ def create_app(folder: Path, setup: Setup | None = None) -> FastAPI:
     app.include_router(_people(canopy, gate))
     app.include_router(_keys(gate))
     app.include_router(_hosts(canopy, gate))
+    app.include_router(_model(canopy, gate))
     app.include_router(_projects(canopy, gate))
     app.include_router(_repos(canopy, readers, gate))
     app.include_router(_answers(canopy, gate))
@@ -372,6 +390,34 @@ def _hosts(canopy: Canopy, gate: Gate) -> APIRouter:
     return router
 
 
+def _model(canopy: Canopy, gate: Gate) -> APIRouter:
+    router = APIRouter(prefix="/api")
+
+    @router.get("/model", dependencies=[Depends(gate.who)])
+    def show() -> shapes.ModelRow:
+        return canopy.model()
+
+    @router.post("/model", dependencies=[gate.admin()])
+    def connect(body: NewModel) -> shapes.ModelRow:
+        return canopy.set_model(body.address, body.name, body.key.get_secret_value(), body.ca)
+
+    @router.delete("/model", dependencies=[gate.admin()])
+    def disconnect() -> Done:
+        canopy.drop_model()
+        return Done()
+
+    @router.post("/projects/{project}/model", dependencies=[gate.project("admin")])
+    def allow(project: str, body: Allowed) -> Done:
+        canopy.allow_model(project, body.on)
+        return Done()
+
+    @router.post("/projects/{project}/explain", dependencies=[gate.project("look")])
+    def explain(project: str, body: Question) -> shapes.Told:
+        return canopy.explain(project, body.question)
+
+    return router
+
+
 def _projects(canopy: Canopy, gate: Gate) -> APIRouter:
     router, store = APIRouter(prefix="/api/projects"), canopy.store
 
@@ -403,6 +449,7 @@ def _projects(canopy: Canopy, gate: Gate) -> APIRouter:
             "name": store.projects().get(project, project),
             "sources": store.sources(project),
             "role": "admin" if person.admin else person.roles.get(project, ""),
+            "model": found.name if (found := canopy.model_for(project)) else "",
             "hotspots": canopy.hotspots(project),
         }
 

@@ -84,6 +84,19 @@
         "title": "Admin",
         "type": "object"
       },
+      "Allowed": {
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "Allowed",
+        "type": "object"
+      },
       "Answer": {
         "properties": {
           "groups": {
@@ -107,6 +120,10 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "loose": {
+            "title": "Loose",
+            "type": "boolean"
           },
           "q": {
             "title": "Q",
@@ -164,7 +181,8 @@
           "rows",
           "groups",
           "same",
-          "repos"
+          "repos",
+          "loose"
         ],
         "title": "Answer",
         "type": "object"
@@ -920,6 +938,30 @@
         "title": "Member",
         "type": "object"
       },
+      "ModelRow": {
+        "description": "The connected model, without its key. An empty name means that there is none.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "fixed": {
+            "title": "Fixed",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "fixed"
+        ],
+        "title": "ModelRow",
+        "type": "object"
+      },
       "Named": {
         "properties": {
           "name": {
@@ -986,6 +1028,41 @@
           "token"
         ],
         "title": "NewLogin",
+        "type": "object"
+      },
+      "NewModel": {
+        "properties": {
+          "address": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          },
+          "ca": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Ca",
+            "type": "string"
+          },
+          "key": {
+            "default": "",
+            "format": "password",
+            "maxLength": 4000,
+            "title": "Key",
+            "type": "string",
+            "writeOnly": true
+          },
+          "name": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "NewModel",
         "type": "object"
       },
       "Options": {
@@ -1102,6 +1179,10 @@
             "title": "Key",
             "type": "string"
           },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1128,6 +1209,7 @@
           "version",
           "sources",
           "role",
+          "model",
           "hotspots"
         ],
         "title": "Project",
@@ -1154,6 +1236,21 @@
           "repos"
         ],
         "title": "ProjectRow",
+        "type": "object"
+      },
+      "Question": {
+        "properties": {
+          "question": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "Question",
         "type": "object"
       },
       "Role": {
@@ -1281,6 +1378,59 @@
           "path"
         ],
         "title": "Suggestion",
+        "type": "object"
+      },
+      "Told": {
+        "description": "What the model said, after everything the map does not know was taken out.",
+        "properties": {
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "looked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Looked",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/Row"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "q": {
+            "title": "Q",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "model",
+          "lines",
+          "places",
+          "looked",
+          "left_out",
+          "version"
+        ],
+        "title": "Told",
         "type": "object"
       },
       "ValidationError": {
@@ -1551,6 +1701,76 @@
           }
         },
         "summary": "Me"
+      }
+    },
+    "/api/model": {
+      "delete": {
+        "operationId": "disconnect_api_model_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disconnect"
+      },
+      "get": {
+        "operationId": "show_api_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show"
+      },
+      "post": {
+        "operationId": "connect_api_model_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewModel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect"
       }
     },
     "/api/people": {
@@ -1898,6 +2118,55 @@
         "summary": "Changes"
       }
     },
+    "/api/projects/{project}/explain": {
+      "post": {
+        "operationId": "explain_api_projects__project__explain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Told"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain"
+      }
+    },
     "/api/projects/{project}/files/{number}": {
       "get": {
         "operationId": "show_file_api_projects__project__files__number__get",
@@ -2119,6 +2388,55 @@
           }
         },
         "summary": "Show Map"
+      }
+    },
+    "/api/projects/{project}/model": {
+      "post": {
+        "operationId": "allow_api_projects__project__model_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Allowed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow"
       }
     },
     "/api/projects/{project}/parallel": {

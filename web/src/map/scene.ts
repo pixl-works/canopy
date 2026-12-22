@@ -22,6 +22,12 @@ export interface Scene {
   focus: ReadonlySet<number> | null
 }
 
+/** Places a model mentioned. No lines between them, because the map does not vouch for its sentences. */
+export function lightPlaces(files: number[]): Lit | null {
+  const known = files.filter((file) => file >= 0)
+  return known.length ? { files: new Map(known.map((file) => [file, 1])), roots: new Set(), links: [] } : null
+}
+
 export function lightUp(answer: Answer | null): Lit | null {
   if (!answer || answer.kind === 'none' || !answer.roots.length) return null
   const files = new Map(answer.roots.map((root) => [root.file, 0]))

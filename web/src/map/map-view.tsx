@@ -1,16 +1,18 @@
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
-import { type Answer, type MapData } from '@/api/types'
+import { type Answer, type MapData, type Told } from '@/api/types'
 import { THEME_EVENT } from '@/lib/theme'
 import { IconButton } from '@/ui/icon-button'
 import { listen } from './gestures'
 import { layOut } from './layout'
-import { lightUp } from './scene'
+import { lightPlaces, lightUp } from './scene'
 import { type Insets, Stage } from './stage'
 
 interface Props {
   map: MapData
   answer: Answer | null
+  /** What a model said, when the answer itself points nowhere. */
+  told?: Told | undefined
   focus?: ReadonlySet<number> | null
   insets: (width: number, height: number) => Insets
   label: string
@@ -20,13 +22,13 @@ interface Props {
   onRepo?: (name: string) => void
 }
 
-export function MapView({ map, answer, focus = null, insets, label, tall = false, onFile, onRepo }: Props) {
+export function MapView({ map, answer, told, focus = null, insets, label, tall = false, onFile, onRepo }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stage = useRef<Stage | null>(null)
   const room = useRef(insets)
   const picks = useRef({ file: onFile, repo: onRepo })
   const layout = useMemo(() => layOut(map, tall), [map, tall])
-  const lit = useMemo(() => lightUp(answer), [answer])
+  const lit = useMemo(() => (told ? lightPlaces(told.places.map((place) => place.file ?? -1)) : lightUp(answer)), [answer, told])
   const active = Boolean(onFile)
 
   useEffect(() => {

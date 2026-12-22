@@ -73,6 +73,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show */
+        get: operations["show_api_model_get"];
+        put?: never;
+        /** Connect */
+        post: operations["connect_api_model_post"];
+        /** Disconnect */
+        delete: operations["disconnect_api_model_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people": {
         parameters: {
             query?: never;
@@ -178,6 +197,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explain */
+        post: operations["explain_api_projects__project__explain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project}/files/{number}": {
         parameters: {
             query?: never;
@@ -225,6 +261,23 @@ export interface paths {
         get: operations["show_map_api_projects__project__map_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project}/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allow */
+        post: operations["allow_api_projects__project__model_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -386,6 +439,11 @@ export interface components {
             /** Person */
             person: string;
         };
+        /** Allowed */
+        Allowed: {
+            /** On */
+            on: boolean;
+        };
         /** Answer */
         Answer: {
             /** Groups */
@@ -396,6 +454,8 @@ export interface components {
             kind: string;
             /** Label */
             label: string;
+            /** Loose */
+            loose: boolean;
             /** Q */
             q: string;
             /** Repos */
@@ -713,6 +773,18 @@ export interface components {
             /** Seen */
             seen: string;
         };
+        /**
+         * ModelRow
+         * @description The connected model, without its key. An empty name means that there is none.
+         */
+        ModelRow: {
+            /** Address */
+            address: string;
+            /** Fixed */
+            fixed: boolean;
+            /** Name */
+            name: string;
+        };
         /** Named */
         Named: {
             /** Name */
@@ -743,6 +815,27 @@ export interface components {
              * @default
              */
             user: string;
+        };
+        /** NewModel */
+        NewModel: {
+            /** Address */
+            address: string;
+            /**
+             * Ca
+             * @default
+             */
+            ca: string;
+            /**
+             * Key
+             * Format: password
+             * @default
+             */
+            key: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
         };
         /** Options */
         Options: {
@@ -784,6 +877,8 @@ export interface components {
             hotspots: string[];
             /** Key */
             key: string;
+            /** Model */
+            model: string;
             /** Name */
             name: string;
             /** Role */
@@ -801,6 +896,11 @@ export interface components {
             name: string;
             /** Repos */
             repos: number;
+        };
+        /** Question */
+        Question: {
+            /** Question */
+            question: string;
         };
         /** Role */
         Role: {
@@ -863,6 +963,26 @@ export interface components {
             target: string;
             /** Type */
             type: string;
+        };
+        /**
+         * Told
+         * @description What the model said, after everything the map does not know was taken out.
+         */
+        Told: {
+            /** Left Out */
+            left_out: number;
+            /** Lines */
+            lines: string[];
+            /** Looked */
+            looked: string[];
+            /** Model */
+            model: string;
+            /** Places */
+            places: components["schemas"]["Row"][];
+            /** Q */
+            q: string;
+            /** Version */
+            version: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -1044,6 +1164,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    show_api_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRow"];
+                };
+            };
+        };
+    };
+    connect_api_model_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewModel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_api_model_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
                 };
             };
         };
@@ -1326,6 +1519,41 @@ export interface operations {
             };
         };
     };
+    explain_api_projects__project__explain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Question"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Told"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     show_file_api_projects__project__files__number__get: {
         parameters: {
             query?: never;
@@ -1475,6 +1703,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    allow_api_projects__project__model_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Allowed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Validation Error */

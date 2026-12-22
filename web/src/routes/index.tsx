@@ -39,7 +39,7 @@ function Start() {
         <Account me={me} />
       ) : (
         <p className="text-muted max-w-[60ch] text-sm">
-          Everything runs on this machine. Nothing is sent anywhere, and no model is involved.
+          Everything runs on this machine, and nothing is sent anywhere unless you connect a model yourself.
         </p>
       )}
     </main>

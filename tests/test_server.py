@@ -1,5 +1,7 @@
 import json
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -78,3 +80,18 @@ def test_page_addresses_all_load_the_page(tmp_path: Path, monkeypatch: pytest.Mo
 def test_the_types_of_the_page_match_the_server(tmp_path: Path) -> None:
     kept = Path(__file__).parents[1] / "web/src/api/openapi.json"
     assert json.loads(kept.read_text("utf-8")) == create_app(tmp_path).openapi(), "Run scripts/write_openapi.py"
+
+
+def test_a_normal_install_starts_without_the_libraries_for_sharing() -> None:
+    """They come along with the test tools, so a stray import would only show on somebody else's machine."""
+    code = (
+        "import sys\n"
+        "for name in ('authlib', 'itsdangerous', 'joserfc'): sys.modules[name] = None\n"
+        "from pathlib import Path\n"
+        "import canopy.cli\n"
+        "from canopy.server import create_app\n"
+        "create_app(Path(sys.argv[1]))\n"
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run([sys.executable, "-c", code, folder], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr

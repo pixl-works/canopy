@@ -9,6 +9,7 @@ import { Segments } from '@/ui/segments'
 import { Account } from './account'
 import { AgentKeys } from './agent-keys'
 import { GitHosts } from './git-hosts'
+import { ModelSettings } from './model-settings'
 import { Hotspots } from './hotspots'
 import { People } from './people'
 import { Projects } from './projects'
@@ -60,6 +61,11 @@ export function SettingsPage({ project }: { project: Project }) {
         {manage && (
           <Section title="Places where order matters">
             <Hotspots key={project.key} project={project} />
+          </Section>
+        )}
+        {admin && me && (
+          <Section id="model" title="Model for free questions">
+            <ModelSettings project={project} shared={me.shared} />
           </Section>
         )}
         {me?.shared && (

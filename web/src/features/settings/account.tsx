@@ -4,7 +4,7 @@ import { type Me } from '@/api/types'
 export function Account({ me }: { me: Me }) {
   const out = useSignOut()
   return (
-    <>
+    <div>
       <p className="mb-3 wrap-anywhere">
         <b>{me.name}</b>
         {me.mail && <span className="text-muted">, {me.mail}</span>}
@@ -13,6 +13,6 @@ export function Account({ me }: { me: Me }) {
         Sign out
       </button>
       {out.error && <p role="alert">{out.error.message}</p>}
-    </>
+    </div>
   )
 }

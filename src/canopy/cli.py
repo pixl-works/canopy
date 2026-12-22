@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import webbrowser
+from importlib.util import find_spec
 from typing import Annotated, Any
 
 import typer
@@ -20,6 +21,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from canopy import __version__, access, codegraph, git
+from canopy.ask import count
 from canopy.server import create_app
 from canopy.service import Canopy
 from canopy.store import Store, home
@@ -70,6 +72,8 @@ def serve(
 ) -> None:
     """Start the page on this machine, or for a whole team with --shared."""
     if shared:
+        if missing := [name for name in ("authlib", "httpx", "itsdangerous", "cryptography") if not find_spec(name)]:
+            raise ValueError(f"A shared Canopy needs more libraries ({', '.join(missing)}). Install canopy-codegraph[shared].")
         settings = access.setup()
         out.print(f"Canopy {__version__} answers at {escape(settings.url)}, on port {port}.")
         if not settings.admins:
@@ -112,6 +116,35 @@ def logout(address: str) -> None:
     """Forget the token for a git host."""
     _canopy().logout(address)
     out.print("The token is deleted here. Revoke it on the host too if nobody needs it any more.")
+
+
+@app.command()
+def model(
+    address: Annotated[str, typer.Argument(help="Like https://api.openai.com/v1. Leave it out to see what is connected.")] = "",
+    name: Annotated[str, typer.Option(help="Name of the model, as your provider calls it.")] = "",
+    ca: Annotated[str, typer.Option(help="Certificate file, if the service uses a company certificate.")] = "",
+    remove: Annotated[bool, typer.Option("--remove", help="Disconnect the model.")] = False,
+) -> None:
+    """Connect a model for free questions. Asks for its key, or takes it from a pipe."""
+    canopy = _canopy()
+    if remove:
+        canopy.drop_model()
+        out.print("Disconnected. Canopy sends nothing anywhere any more.")
+        return
+    if address:
+        secret = (
+            typer.prompt("Key (stays hidden)", default="", show_default=False, hide_input=True)
+            if sys.stdin.isatty()
+            else sys.stdin.readline()
+        )
+        canopy.set_model(address, name, secret, ca)
+    found = canopy.model()
+    if not found["name"]:
+        out.print("No model connected. Example: canopy model https://api.openai.com/v1 --name NAME")
+        return
+    out.print(f"{escape(found['name'])} at {escape(found['address'])}")
+    out.print("Asked with: canopy ask --explain. It gets your question, names, paths, links and titles of open changes.")
+    out.print("It never gets source code.")
 
 
 @app.command()
@@ -166,10 +199,31 @@ def _read(canopy: Canopy, project: str, keys: list[str]) -> None:
 
 
 @app.command()
-def ask(question: list[str], project: ProjectOption = "", as_json: JsonOption = False) -> None:
+def ask(
+    question: list[str],
+    project: ProjectOption = "",
+    as_json: JsonOption = False,
+    explain: Annotated[bool, typer.Option("--explain", help="Let the connected model answer in words.")] = False,
+) -> None:
     """Ask in plain words, for example: canopy ask "who uses GET /api/users?"."""
     canopy = _canopy()
-    _show(canopy.ask(_pick(canopy, project), " ".join(question)), as_json)
+    if not explain:
+        _show(canopy.ask(_pick(canopy, project), " ".join(question)), as_json)
+        return
+    told = canopy.explain(_pick(canopy, project), " ".join(question))
+    if as_json:
+        _print_json(told)
+        return
+    out.print(escape("\n".join(told["lines"]) or "Nothing was left after checking the names against the map."))
+    for number, place in enumerate(told["places"], 1):
+        out.print(f"  {escape(f'[{number}]')} {escape(place['label'])}  [dim]{escape(place['sub'])}[/dim]")
+    cut = (
+        f" {count(told['left_out'], 'sentence')} left out, because the map does not know the names in it."
+        if told["left_out"]
+        else ""
+    )
+    by = f"Written by {escape(told['model'])} from {count(len(told['looked']), 'lookup')}."
+    out.print(f"[dim]{by} Names are checked, claims are not.{cut}[/dim]")
 
 
 @app.command()

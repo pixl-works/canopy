@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { askQuery, mapQuery } from '@/api/queries'
+import { askQuery, explainQuery, mapQuery } from '@/api/queries'
 import { type MapData, type Project } from '@/api/types'
 import { AskBox } from '@/features/ask/ask-box'
 import { examplesFor } from '@/lib/examples'
@@ -39,6 +39,8 @@ function LoadedMap({ project, map, looking, onLook }: Props & { map: MapData }) 
   const [focus, setFocus] = useState<ReadonlySet<number> | null>(null)
   const question = looking.q ?? ''
   const { data: answer = null, error } = useQuery(askQuery(project.key, project.version, question))
+  // Only listens. The panel is what asks the model.
+  const { data: told } = useQuery(explainQuery(project.key, project.version, question, false))
   const look = (next: Looking) => {
     setFocus(null)
     onLook(next)
@@ -62,6 +64,7 @@ function LoadedMap({ project, map, looking, onLook }: Props & { map: MapData }) 
         <MapView
           map={map}
           answer={question ? answer : null}
+          told={question && answer?.loose ? told : undefined}
           focus={focus}
           insets={insets}
           tall={!wide}

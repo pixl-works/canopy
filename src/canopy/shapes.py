@@ -33,6 +33,7 @@ class Project(TypedDict):
     version: str
     sources: list[Source]
     role: str  # look | manage | admin
+    model: str  # the model this project may ask, or empty
     hotspots: list[str]
 
 
@@ -94,6 +95,7 @@ class Answer(TypedDict):
     groups: list[Group]
     same: list[Row]  # other things with the same name
     repos: list[str]
+    loose: bool  # only names were matched, the question itself was not understood
     version: NotRequired[str]
 
 
@@ -181,3 +183,23 @@ class KeyRow(TypedDict):
 class NewKey(TypedDict):
     key: KeyRow
     secret: str
+
+
+class ModelRow(TypedDict):
+    """The connected model, without its key. An empty name means that there is none."""
+
+    name: str
+    address: str
+    fixed: bool  # set by whoever runs this Canopy, so the page cannot change it
+
+
+class Told(TypedDict):
+    """What the model said, after everything the map does not know was taken out."""
+
+    q: str
+    model: str
+    lines: list[str]  # [1] points at the first place
+    places: list[Row]
+    looked: list[str]
+    left_out: int
+    version: str

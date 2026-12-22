@@ -165,7 +165,7 @@ def _scm(base: str, owner: str, repo: str) -> str:
 # ---- asking the host ----
 
 
-class _Stay(urllib.request.HTTPRedirectHandler):
+class Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(  # noqa: PLR0913, PLR0917 - the signature of the standard library
         self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage, newurl: str
     ) -> None:
@@ -178,7 +178,7 @@ def _get(host: Host, path: str) -> Any:  # noqa: ANN401 - plain JSON
         request.add_header("Authorization", host.header())
     try:
         trust = ssl.create_default_context(cafile=host.ca or None)
-        opener = urllib.request.build_opener(_Stay(), urllib.request.HTTPSHandler(context=trust))
+        opener = urllib.request.build_opener(Stay(), urllib.request.HTTPSHandler(context=trust))
         with opener.open(request, timeout=20) as answer:
             return json.loads(answer.read(20_000_000))
     except urllib.error.HTTPError as err:

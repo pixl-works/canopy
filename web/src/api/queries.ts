@@ -11,12 +11,14 @@ import {
   type MapData,
   type Me,
   type Member,
+  type ModelRow,
   type NewKey,
   type Parallel,
   type Project,
   type ProjectRow,
   type Source,
   type Suggestion,
+  type Told,
 } from './types'
 
 const at = (project: string) => `/projects/${encodeURIComponent(project)}`
@@ -31,6 +33,8 @@ export const hostsQuery = (project: string) =>
   queryOptions({ queryKey: ['hosts', project], queryFn: () => api<HostRow[]>(`${at(project)}/hosts`) })
 export const membersQuery = (project: string) =>
   queryOptions({ queryKey: ['people', project], queryFn: () => api<Member[]>(`${at(project)}/people`) })
+
+export const modelQuery = queryOptions({ queryKey: ['model'], queryFn: () => api<ModelRow>('/model') })
 
 /** Asks often while repos are being read, and rarely otherwise. */
 export const projectQuery = (project: string) =>
@@ -56,6 +60,16 @@ export const askQuery = (project: string, version: string, question: string) =>
     queryFn: () => api<Answer>(`${at(project)}/ask?q=${encodeURIComponent(question)}`),
     enabled: question !== '' && version !== '',
     staleTime: Infinity,
+  })
+
+/** Costs money and sends names to the model, so it runs once per question and never again by itself. */
+export const explainQuery = (project: string, version: string, question: string, wanted: boolean) =>
+  queryOptions({
+    queryKey: ['explain', project, version, question],
+    queryFn: () => api<Told>(`${at(project)}/explain`, 'POST', { question }),
+    enabled: wanted && question !== '',
+    staleTime: Infinity,
+    retry: false,
   })
 
 export const fileQuery = (project: string, version: string, file: number) =>
@@ -135,6 +149,28 @@ export const useRemovePerson = (project: string) =>
   useSend(
     (person: string) => api(`/people?person=${encodeURIComponent(person)}`, 'DELETE'),
     () => [['people', project]],
+  )
+
+export interface NewModel {
+  address: string
+  name: string
+  key: string
+  ca: string
+}
+export const useConnectModel = () =>
+  useSend(
+    (body: NewModel) => api<ModelRow>('/model', 'POST', body),
+    () => [['model'], ['project']],
+  )
+export const useDropModel = () =>
+  useSend(
+    () => api('/model', 'DELETE'),
+    () => [['model'], ['project']],
+  )
+export const useAllowModel = (project: string) =>
+  useSend(
+    (on: boolean) => api(`${at(project)}/model`, 'POST', { on }),
+    () => [['project', project]],
   )
 
 export const useAddKey = () =>

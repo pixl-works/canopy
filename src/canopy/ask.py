@@ -204,7 +204,7 @@ def count(number: int, one: str, more: str = "") -> str:
 def _plain(question: str, kind: str, title: str, text: str, rows: list[Row] | None = None) -> Answer:
     return {
         "q": question, "kind": kind, "title": title, "text": text, "label": "",
-        "roots": [], "hits": [], "rows": rows or [], "groups": [], "same": [], "repos": [],
+        "roots": [], "hits": [], "rows": rows or [], "groups": [], "same": [], "repos": [], "loose": False,
     }  # fmt: skip
 
 
@@ -526,11 +526,10 @@ def _seek(graph: Graph, question: str) -> Answer:
             rows[row["target"]] = row
     best = [rows[t] for t, _ in score.most_common(12)]
     if not best:
-        return _plain(
-            question, "none", "I could not find that in the map", "Try a function, a file or a route, for example GET /api/users."
-        )
+        text = "Try a function, a file or a route, for example GET /api/users."
+        return {**_plain(question, "none", "I could not find that in the map", text), "loose": True}
     found: list[Row] = [
         {"label": r["label"], "sub": f"{r['repo']}, {r['path']}", "ask": r["target"], "file": r.get("file", -1)} for r in best
     ]
     text = "Found by name and path only. The map does not know what code means."
-    return _plain(question, "list", "Closest matches by name", text, found)
+    return {**_plain(question, "list", "Closest matches by name", text, found), "loose": True}

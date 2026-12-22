@@ -1,0 +1,15 @@
+.git
+.venv
+.codegraph
+.*_cache
+**/node_modules
+**/__pycache__
+bench
+dist
+docs
+notes
+prototypes
+tests
+src/canopy/web
+web/dist
+web/.cache
