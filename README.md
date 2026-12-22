@@ -15,7 +15,7 @@ Everything runs locally. There is no account, no database and no model, and noth
 You need git, [uv](https://docs.astral.sh/uv/) (or pipx) and Node.js 22 or newer. The code parser runs on Node.js. Canopy fetches it once (about 300 MB).
 
 ```sh
-uv tool install ./canopy_codegraph-0.2.1-py3-none-any.whl
+uv tool install ./canopy_codegraph-0.2.2-py3-none-any.whl
 canopy doctor                  # checks the machine and fetches the parser
 canopy add ~/code/shop-api ~/code/shop-web
 canopy serve                   # opens http://localhost:7117
@@ -63,7 +63,7 @@ Canopy itself sends nothing anywhere. But an agent passes what it reads to its m
 
 ### Does it save tokens?
 
-For questions about the code: often. For whole coding tasks: no, not in our test.
+For questions about the code: in 9 of 14. For whole coding tasks: no, not in our test.
 
 **Questions.** We gave Claude Code the same 14 questions with and without Canopy, five times each (140 runs, Claude Sonnet 5.5, December 2026). Both sides kept their normal search tools, and the right answers were written down beforehand without Canopy. Sums of the medians:
 
@@ -75,8 +75,8 @@ For questions about the code: often. For whole coding tasks: no, not in our test
 
 - It helps most with callers of a common name and with questions across repos: up to 64% fewer tokens.
 - It does not help when one text search is enough, such as a unique name or a message. There it costs about 4% more, because the agent carries the tool descriptions.
-- One fresh question took 40% more tokens, because the map had missed a call and the answer hid it. That is fixed since; the table shows the runs from before the fix.
-- Both sides named almost every fact we expected (255 of 255 with Canopy, 252 without). Extra or wrong claims in an answer were not counted, so this is about effort and says nothing about better answers.
+- The worst two took 24% and 40% more. In the second one the map had missed a call and the answer hid it. That is fixed since; the table shows the runs from before the fix.
+- We looked for the names each answer had to contain, and both sides had almost all (255 of 255 with Canopy, 252 without). Extra or wrong claims were not counted, so this is about effort and says nothing about better answers.
 
 **Whole coding tasks.** We took 18 real Django bugs by a fixed rule: the newest fixes, and the newest ones that touch at least three files. The agent got the public ticket and the code from before the fix. The tests that came with the real fix decided, and the agent never saw them. At least three runs for each way, 171 in total. Sums of the medians, compared with no Canopy:
 

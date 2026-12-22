@@ -83,6 +83,43 @@ def test_what_a_thing_calls_is_the_other_direction(graph: Graph) -> None:
     assert "GET /api/users/{}" in ask.answer(graph, "what does useUser call")["rows"][0]["sub"]
 
 
+def test_other_ways_to_ask_what_a_thing_calls(graph: Graph) -> None:
+    for question in (
+        "what does get_user directly call?",
+        "what does get_user call directly?",
+        "what functions does get_user call?",
+        "what does get_user call in this project?",
+        "what does get_user lean on?",
+        "what does the get_user function use?",
+        "show me what get_user calls",
+    ):
+        assert ask.answer(graph, question)["title"] == "get_user calls or uses 1 thing", question
+    for question in (
+        "who calls load_user?",
+        "what code calls load_user?",
+        "where do we use load_user?",
+        "what does anyone call load_user for?",
+    ):
+        assert names(ask.answer(graph, question)) == ["get_user"], question
+    assert ask.answer(graph, "what do most files lean on?")["title"].startswith("The files most others")
+
+
+def test_the_class_somebody_names_wins_over_a_folder_of_that_name() -> None:
+    one = Bundle("one", "", "", "", "", files=[File(f"src/shop/{n}.py", "python", False) for n in ("service", "words")])
+    one.symbols = [Symbol("Shop", 0, 1, 20, "class"), Symbol("read", 0, 5, 9, "method")]
+    one.symbols += [Symbol("Words", 1, 1, 20, "class"), Symbol("read", 1, 5, 9, "method"), Symbol("scan", 1, 30, 39, "function")]
+    one.edges = [(4, 3)]
+    graph = Graph([one])
+    for name, file in (("Shop.read", "service"), ("shop.read", "service"), ("Words.read", "words"), ("service.read", "service")):
+        target = graph.resolve(name)
+        assert target
+        assert graph.about(target.roots[0])["path"] == f"src/shop/{file}.py", name
+    for name in ("ervice.read", "Missing.service.read"):
+        assert graph.resolve(name) is None, name
+        for question in (f"who calls {name}?", f"what does {name} call?", f"how does {name} reach scan?"):
+            assert f"The map has no {name}" in ask.answer(graph, question)["text"], question
+
+
 def test_an_owner_nobody_knows_is_not_swallowed(graph: Graph) -> None:
     found = ask.answer(graph, "who calls MissingClass.load_user?")
     assert found["label"] == "load_user"
@@ -100,6 +137,9 @@ def test_a_guess_stays_a_guess_in_every_answer() -> None:
     web.edges = [(1, 0)]
     found = ask.answer(Graph([api, web]), "what breaks if I change pay?")
     assert [(h["name"], h.get("sure", True)) for h in found["hits"]] == [("usePay", False), ("Page", False)]
+    outwards = ask.answer(Graph([api, web]), "what does usePay call?")
+    assert [row.get("sure") for row in outwards["rows"]] == [False]
+    assert "This is not sure" in outwards["text"]
     assert "All of them are not sure: an address fits only in part, or more than one repo serves it." in found["text"]
 
 

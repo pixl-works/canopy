@@ -151,17 +151,42 @@ _WAYS = (
     re.compile(r"^(?:from\s+)?(\S+)\s*(?:->|→|=>|\bto\b)\s*(\S+?)[?.!]*$", re.I),
 )
 _VERBS = r"(?:call|use|depend on|rely on|need|import|lean on|talk to|go through|invoke)"
+_DOES = r"(?:calls|uses|needs|imports|invokes|depends on|relies on|leans on|talks to)"
+_HOW = r"(?:(?:directly|itself|actually|really|internally|also)\s+)*"
+_SORT = r"(?:function|class|method|file|module|route|component|hook|service)"
+_END = r"(?:\s+(?:directly|itself|internally|here|in (?:this|the|our) (?:project|repo|code|codebase)))*[?.!]*$"
 _OUT = (
     re.compile(
-        rf"\b(?:what|who|which\b.*?|where)\s+(?:does|do|can|will)\s+(.+?)\s+(?:directly\s+|itself\s+)?{_VERBS}[?.!]*$", re.I
-    ),
-    re.compile(
-        r"\b(?:what|which\b.*?|everything)\s+(?:(?:is|are|gets?)\s+)?(?:directly\s+)?(?:called|used|needed|invoked)\s+(?:by|from|in|inside)\s+(.+?)[?.!]*$",
+        rf"\b(?:what|who|which)\b.*?\b(?:does|do|can|will)\s+((?:(?:the|{_SORT}|GET|POST|PUT|PATCH|DELETE)\s+)*\S+)(?:\s+{_SORT})?"
+        rf"\s+{_HOW}{_VERBS}\b",
         re.I,
     ),
-    re.compile(r"\b(?:dependenc(?:y|ies)|callees|outgoing calls)\s+(?:of|from|for)\s+(.+?)[?.!]*$", re.I),
-    re.compile(rf"\b(?:everything|all|functions|things)\s+(?:that\s+)?(\S+)\s+{_VERBS}s?[?.!]*$", re.I),
+    re.compile(rf"\bwhat\s+(\S+)\s+{_HOW}{_DOES}{_END}", re.I),
+    re.compile(
+        r"\b(?:what|which\b.*?|everything)\s+(?:(?:is|are|gets?)\s+)?(?:directly\s+)?(?:called|used|needed|invoked)"
+        rf"\s+(?:by|from|in|inside)\s+(.+?){_END}",
+        re.I,
+    ),
+    re.compile(rf"\b(?:dependenc(?:y|ies)|callees|outgoing calls)\s+(?:of|from|for)\s+(.+?){_END}", re.I),
+    re.compile(rf"\b(?:everything|all|functions|things)\s+(?:that\s+)?(\S+)\s+{_HOW}{_VERBS}s?{_END}", re.I),
 )
+_ANYONE = {
+    "i",
+    "we",
+    "you",
+    "it",
+    "this",
+    "that",
+    "they",
+    "everything",
+    "everyone",
+    "anything",
+    "anyone",
+    "most",
+    "all",
+    "others",
+    "code",
+}
 _CODE = re.compile(r"[a-z][A-Z]|_|\.\w|/|#|::")
 _SEEK = re.compile(r"\b(already|find|search|somewhere|anything|where is|where are)\b", re.I)
 
@@ -181,16 +206,16 @@ def answer(graph: Graph, question: str) -> Answer:
     question = " ".join(question.split())[:400]
     if _DEAD.search(question):
         return _dead(graph, question)
+    way = _both(question)
+    out = None if way else next((m for m in (w.search(question) for w in _OUT) if m), None)
+    user = find(graph, _bare(out[1])) if out and out[1].lower() not in _ANYONE else None
+    if user:
+        return _needs(graph, question, user)
     if _TOP.search(question):
         return _top(graph, question)
-    way = _both(question)
     found = _way(graph, question, *way) if way else None
     if found:
         return found
-    out = next((m for m in (w.search(question) for w in _OUT) if m), None)
-    user = find(graph, _bare(out[1])) if out else None
-    if user:
-        return _needs(graph, question, user)
     target = find(graph, question)
     if (_SEEK.search(question) and not _USES.search(question)) or not target:
         return _seek(graph, question)
@@ -247,7 +272,8 @@ def follow(graph: Graph, question: str, target: Target, direct: bool = False) ->
         if tests
         else "The map sees no test for it."
     )
-    parts += [_guessed(hits)] if _guessed(hits) else []
+    doubt = _guessed([h.sure for h in hits])
+    parts += [doubt] if doubt else []
     if target.others and target.roots:
         here = graph.about(target.roots[0])
         parts.append(f"{len(target.others) + 1} things share this name. This is the one in {here['repo']}, {here['path']}.")
@@ -270,16 +296,13 @@ def hit(graph: Graph, hit: Hit) -> HitRow:
     return {**graph.about(hit.symbol), "steps": hit.steps, "via": hit.via, "route": route, "sure": hit.sure}
 
 
-def _guessed(hits: list[Hit]) -> str:
-    unsure = sum(not h.sure for h in hits)
-    who = (
-        "This is"
-        if len(hits) == 1
-        else "All of them are"
-        if unsure == len(hits)
-        else f"{unsure} of them {'is' if unsure == 1 else 'are'}"
-    )
-    return f"{who} not sure: an address fits only in part, or more than one repo serves it." if unsure else ""
+def _guessed(sure: list[bool]) -> str:
+    unsure = sure.count(False)
+    if not unsure:
+        return ""
+    some = f"{unsure} of them {'is' if unsure == 1 else 'are'}"
+    who = "This is" if len(sure) == 1 else "All of them are" if unsure == len(sure) else some
+    return f"{who} not sure: an address fits only in part, or more than one repo serves it."
 
 
 def _row(graph: Graph, symbol: int) -> Row:
@@ -296,19 +319,24 @@ def _needs(graph: Graph, question: str, target: Target) -> Answer:
     """What a thing itself calls and uses, one step."""
     roots = set(target.roots)
     whole_file = any(graph.symbols[s].kind == "file" for s in roots)
-    found: dict[int, int] = {}
+    found: dict[int, tuple[int, bool]] = {}
     for root in target.roots:
-        for used, route, _ in graph.uses[root]:
+        for used, route, sure in graph.uses[root]:
             inside = used in roots or (whole_file and graph.symbols[used].file == graph.symbols[root].file)
-            if not inside and graph.symbols[used].kind not in ("file", "parameter"):
-                found.setdefault(used, route)
+            better = used not in found or (sure and not found[used][1])
+            if better and not inside and graph.symbols[used].kind not in ("file", "parameter"):
+                found[used] = (route, sure)
+    other = [_ending(target)] if target.asked else []
     if not found:
-        return _plain(question, "list", f"The map shows nothing that {target.label} calls or uses", "That is a hint, not proof.")
-    rows = []
-    for used, route in list(found.items())[:SHOWN]:
+        text = " ".join([*other, "That is a hint, not proof."])
+        return _plain(question, "list", f"The map shows nothing that {target.label} calls or uses", text)
+    rows: list[Row] = []
+    for used, (route, sure) in list(found.items())[:SHOWN]:
         row = _row(graph, used)
-        rows.append({**row, "sub": f"{row['sub']} through {graph.route(route)['label']}"} if route >= 0 else row)
-    text = "One step from it. Calls to outside libraries are not in the map."
+        through = f" through {graph.route(route)['label']}" if route >= 0 else ""
+        rows.append({**row, "sub": f"{row['sub']}{through}", "sure": sure})
+    doubt = _guessed([sure for _, sure in found.values()])
+    text = " ".join([*other, "One step from it. Calls to outside libraries are not in the map.", doubt]).strip()
     return _plain(question, "list", f"{target.label} calls or uses {count(len(found), 'thing')}", text, rows)
 
 
@@ -390,11 +418,13 @@ def _way(graph: Graph, question: str, one: str, two: str) -> Answer | None:
             swapped = f"Several things share these names. This way runs from {user['path']} to {used['path']}."
     if not path:
         title = f"No known path between {start.label} and {goal.label}"
-        return _plain(question, "none", title, "They may still share data, config or a queue. A code map cannot see that.")
+        other = [_ending(t) for t in (start, goal) if t.asked]
+        text = " ".join([*other, "They may still share data, config or a queue. A code map cannot see that."])
+        return _plain(question, "none", title, text)
     if turned:
         start, goal = goal, start
     text = f"It is the other way round: {start.label} uses {goal.label}." if turned else ""
-    text = " ".join([*(_ending(t) for t in (start, goal) if t.asked), text, swapped, _guessed(path)]).strip()
+    text = " ".join([*(_ending(t) for t in (start, goal) if t.asked), text, swapped, _guessed([h.sure for h in path])]).strip()
     last = path[-1]
     return {
         **_plain(question, "path", f"{start.label} reaches {goal.label} in {count(len(path), 'step')}", text),

@@ -158,9 +158,23 @@ def test_the_line_that_declares_a_function_is_not_a_call(canopy: Canopy, tmp_pat
     users = (work / "src/users.py").read_text().replace("def get_user(id):", "def get_user(load_user=1):")
     (work / "src/users.py").write_text(users)
     assert "get_user:10-20 > 12: return load_user(id)" in agents.describe(canopy, "shop", "who calls load_user?")
-    assert [code(x) for x in ("a('// no', b) // yes", "f('#', 1) # x", "this.#x = 1", "u = 'http://x/y'")] == [
-        "a('// no', b) ", "f('#', 1) ", "this.#x = 1", "u = 'http://x/y'",
-    ]  # fmt: skip
+
+
+def test_remarks_are_cut_by_the_rules_of_the_language() -> None:
+    script = {
+        "a('// no', b) // yes": "a('// no', b) ",
+        "/* x */ f()": "  f()",
+        "end */ f()": " f()",
+        " * f()": "",
+        "f()// x": "f()",
+        "this.#x = f()": "this.#x = f()",
+        "u = 'http://x/y'": "u = 'http://x/y'",
+        r"x.sub(/\/\//, f())": r"x.sub(/\/\//, f())",
+        "don't // f()": "don't ",
+    }
+    assert {x: code(x, "a.ts") for x in script} == script
+    python = {"return 100 // f()": "return 100 // f()", "f() #Assistant: x": "f() ", "f('#', 1) # x": "f('#', 1) ", "# f()": ""}
+    assert {x: code(x, "a.py") for x in python} == python
 
 
 async def test_a_gap_is_bridged_by_text_and_marked_as_probable(canopy: Canopy, tmp_path: Path) -> None:

@@ -120,17 +120,21 @@ class _File:
             pairs = [(target, node.value)]
             if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple) and len(target.elts) == len(node.value.elts):
                 pairs = list(zip(target.elts, node.value.elts, strict=True))  # router, store = APIRouter(), Store()
-            for name, value in pairs:
-                if isinstance(name, ast.Name):
-                    self._name(name.id, value, scopes)
+            read = [
+                (name.id, text_of(value, self.names), self._maker(value)) for name, value in pairs if isinstance(name, ast.Name)
+            ]
+            for name, text, prefix in read:  # Python works out the whole right side first
+                self.names.pop(name, None)
+                if text is not None:
+                    self.names[name] = text
+                if prefix is not None:
+                    self.routers[f"{scopes[-1] if scopes else ''}.{name}"] = prefix
 
-    def _name(self, name: str, value: ast.expr | None, scopes: list[str]) -> None:
-        text = text_of(value, self.names)
-        self.names.pop(name, None)
-        if text is not None:
-            self.names[name] = text
+    def _maker(self, value: ast.expr | None) -> str | None:
+        """The prefix of a new router, or None when this is no router."""
         if isinstance(value, ast.Call) and _called(value) in _MAKERS:
-            self.routers[f"{scopes[-1] if scopes else ''}.{name}"] = self._keyword(value, "prefix", "url_prefix")
+            return self._keyword(value, "prefix", "url_prefix")
+        return None
 
     def _decorators(self, node: ast.FunctionDef | ast.AsyncFunctionDef, scopes: list[str]) -> None:
         for mark in node.decorator_list:

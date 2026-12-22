@@ -224,7 +224,8 @@ def doctor() -> None:
                     parser = codegraph.install(folder)
                 except codegraph.CodeGraphError as problem:
                     line(False, "code parser", str(problem))
-    line(bool(shutil.which("node")), "node", _version("node") or "Install Node.js 22 or newer. The code parser runs on it.")
+    node = _version("node")
+    line(bool(node), "node", node or "Install Node.js 22 or newer. The code parser runs on it.")
     if parser:
         trouble = codegraph.trouble(parser)
         line(not trouble, "code parser", trouble or f"CodeGraph {codegraph.VERSION}")
@@ -237,7 +238,10 @@ def _version(name: str) -> str:
     path = shutil.which(name)
     if not path:
         return ""
-    done = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30, check=False)  # noqa: S603
+    try:
+        done = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30, check=False)  # noqa: S603
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
     return done.stdout.strip()
 
 

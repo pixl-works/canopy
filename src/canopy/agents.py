@@ -180,7 +180,8 @@ def _unlinked(graph: Graph, answer: Answer, proof: Folders) -> str:
     if proof.unsearched:
         lines.append(f"The text search did not work in {_some(proof.unsearched, 4)}, so callers may be missing.")
     elif not rest and not route:
-        lines.append(f"A text search for {word} in these folders finds no other production file.")
+        kinds = _some(proof.endings, 8)
+        lines.append(f"A text search for {word} finds no other production file. It covers {kinds} files, without comments.")
     return "\n".join(lines)
 
 
@@ -191,6 +192,8 @@ def _gap(graph: Graph, question: str, proof: Folders) -> list[str]:
         return []
     start, goal = ends
     name = graph.symbols[goal.roots[0]].name
+    if re.search(r"[./#:]", goal.label) and any(not graph.is_test(s) for s in goal.others):
+        return []  # somebody said which one, and a text search cannot tell it from its namesakes
     named: dict[int, Mention] = {}
     for m in proof.mentions(name) or []:
         for s in graph.at_lines(m.file, m.line, m.line) if m.file >= 0 else []:
@@ -227,7 +230,7 @@ def describe(canopy: Canopy, project: str, question: str) -> str:
     graph, answer = canopy.graph(project), canopy.ask(project, question)
     proof = Folders(graph, folders(canopy, project))
     gap = _gap(graph, question, proof) if answer["kind"] == "none" else []
-    lines = gap or [answer["title"], answer["text"]]
+    lines = [answer["title"], answer["text"], *gap]
     own = answer["roots"][:3] if answer["kind"] in ("impact", "uses", "path") else []
     if own:
         named = [f"{r['repo']} {r['path']} {r['name']}:{_span(graph, r['id'], r['line'])}" for r in own]

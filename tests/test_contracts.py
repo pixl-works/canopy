@@ -114,6 +114,23 @@ const d = () => api(unknown(p), 'DELETE')
     }
 
 
+def test_a_helper_knows_its_own_names_only() -> None:
+    def paths(text: str) -> list[str]:
+        return [c.path for c in sorted(contracts.javascript(text, "a.ts")[1], key=lambda c: (c.line, c.path))]
+
+    assert paths("const id = 'admin'\nconst at = id => `/users/${id}` // prefix\nfetch(at('guest'))") == ["/users/{}"]
+    two = "function a() {\n  const at = id => `/users/${id}`\n  fetch(at(1))\n}\n"
+    assert paths(two + two.replace("a()", "b()").replace("users", "teams")) == ["/users/{}", "/teams/{}"]
+    assert paths("fetch(a ? b ? '/one' : '/two' : '/three')") == ["/one", "/three", "/two"]
+    assert paths("fetch((live ? '/live' : '/old'))") == ["/live", "/old"]
+    assert paths("fetch(a?.b ?? '/plain')") == ["/plain"]
+
+
+def test_a_prefix_is_read_before_it_is_assigned_again() -> None:
+    text = "prefix = '/v1'\nprefix, router = '/v2', APIRouter(prefix=prefix)\n@router.get('/users')\ndef users(): pass\n"
+    assert [r[:2] for r in python_routes.scan({"a.py": text})[0]] == [("GET", "/v1/users")]
+
+
 def test_a_map_or_a_form_is_not_a_route() -> None:
     assert calls("const key = 'name'\nform.get(key); cache.get('a/b'); params.delete(id); get(key)\n") == []
 

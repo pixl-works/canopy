@@ -13,11 +13,12 @@ from typing import NamedTuple
 _WHERE = re.compile(r"^([ \t]*)(?:[\w$]+[ \t]+)*?([\w$]+)[ \t]*(?::[ \t]*[\w$<>\[\]| ]+)?[ \t]*=[ \t\n]*(?=[`'\"\w$])", re.M)
 # const at = (id: string) => `/users/${id}`, or a function that only returns that
 _HELPER = re.compile(
-    r"^[ \t]*(?:export[ \t]+)?(?:(?:const|let)[ \t]+([\w$]+)[ \t]*=[ \t]*(?:\([^()\n]*\)|[\w$]+)[ \t]*(?::[ \t]*string[ \t]*)?"
+    r"^([ \t]*)(?:export[ \t]+)?(?:(?:const|let)[ \t]+([\w$]+)[ \t]*=[ \t]*(\([^()\n]*\)|[\w$]+)[ \t]*(?::[ \t]*string[ \t]*)?"
     r"=>\s*"
-    r"|function[ \t]+([\w$]+)\([^()\n]*\)[^{\n]*\{\s*return[ \t]+)(?=[`'\"])",
+    r"|function[ \t]+([\w$]+)(\([^()\n]*\))[^{\n]*\{\s*return[ \t]+)(?=[`'\"])",
     re.M,
 )
+_NOTE = re.compile(r"\s//[^\n'\"`]*")
 _CALL = re.compile(r"([\w$]+)\(")
 _ENTRY = re.compile(r"(?:^|[{,])\s*['\"]?([\w$]+)['\"]?\s*:\s*(['\"`])([^'\"`\n$]*/[^'\"`\n$]*)\2", re.M)
 _NAME = re.compile(r"[\w$]+(?:\??\.[\w$]+)*$")
@@ -57,14 +58,23 @@ def argument(text: str, at: int) -> str:
 
 
 def choices(code: str) -> list[str]:
-    """Both sides of `one ? 'a' : 'b'`, or just the code itself."""
-    ask = _end(code, 0, "?")
-    while code[ask : ask + 2] in ("??", "?."):
-        ask = _end(code, ask + 2, "?")
-    if code[ask : ask + 1] != "?":
-        return [code]
-    other = _end(code, ask + 1, ":")
-    return [code[ask + 1 : other].strip(), *choices(code[other + 1 :].strip())]
+    """All that `one ? 'a' : 'b'` can turn into, or just the code itself."""
+    code = code.strip()
+    while code[:1] == "(" and _end(code, 1, "") == len(code) - 1:
+        code = code[1:-1].strip()
+    ask, deep, i = -1, 0, 0
+    while True:
+        i = _end(code, i, "?:")
+        if code[i : i + 2] in ("??", "?."):
+            i += 2
+            continue
+        if code[i : i + 1] not in ("?", ":") or (code[i] == ":" and not deep):
+            return [code]
+        deep += 1 if code[i] == "?" else -1
+        ask = i if ask < 0 else ask
+        if not deep:
+            return [*choices(code[ask + 1 : i]), *choices(code[i + 1 :])]
+        i += 1
 
 
 def _statement(text: str, at: int) -> str:
@@ -72,7 +82,7 @@ def _statement(text: str, at: int) -> str:
     end = _end(text, at, ";,\n")
     while text[end : end + 1] == "\n" and (text[at:end].rstrip().endswith("+") or text[end:].lstrip().startswith("+")):
         end = _end(text, end + len(text[end:]) - len(text[end:].lstrip()), ";,\n")
-    return text[at:end].strip()
+    return _NOTE.sub("", text[at:end]).strip()
 
 
 def _pieces(code: str) -> list[str]:
@@ -101,7 +111,11 @@ class Addresses:
         self.text = text
         self.settings = settings
         self.kept: dict[str, list[_Kept]] = defaultdict(list)
-        self.helpers = {m[1] or m[2]: _Kept(m.start(), 0, _statement(text, m.end())) for m in _HELPER.finditer(text)}
+        self.helpers: dict[str, list[tuple[_Kept, set[str]]]] = defaultdict(list)
+        self._open: set[str] = set()  # parameters of the helper being read, which can be anything
+        for m in _HELPER.finditer(text):
+            kept = _Kept(m.start(), len(m[1]), _statement(text, m.end()))
+            self.helpers[m[2] or m[4]].append((kept, set(re.findall(r"[\w$]+", m[3] or m[5]))))
         for m in _WHERE.finditer(text):
             code = _statement(text, m.end())
             if "'" in code or '"' in code or "`" in code or _NAME.match(code):
@@ -132,9 +146,8 @@ class Addresses:
     def _name(self, code: str, at: int, deep: int) -> str | None:
         call = _CALL.match(code)
         if call and call[1] in self.helpers and deep <= 3 and _end(code, call.end(), "") == len(code) - 1:
-            helper = self.helpers[call[1]]
-            return self.read(helper.value, helper.at, deep + 1) or None
-        if deep > 3 or not _NAME.match(code):
+            return self._help(call[1], at, deep)
+        if deep > 3 or not _NAME.match(code) or re.split(r"\W", code)[0] in self._open:
             return None
         owner, _, name = code.replace("?", "").rpartition(".")
         if owner in ("", "this"):
@@ -144,6 +157,17 @@ class Addresses:
                 best = before[-1] if before else found[0]
                 return self.read(best.value, best.at, deep + 1) or None
         return self.settings.get(name) if owner != "this" else None
+
+    def _help(self, name: str, at: int, deep: int) -> str | None:
+        near = [found for found in self.helpers[name] if self._reaches(found[0], at)]
+        if not near:
+            return None
+        helper, own = next((found for found in reversed(near) if found[0].at < at), near[0])
+        before, self._open = self._open, own
+        try:
+            return self.read(helper.value, helper.at, deep + 1) or None
+        finally:
+            self._open = before
 
     def _reaches(self, kept: _Kept, at: int) -> bool:
         """A name inside a function is unknown after the bracket that closes it."""

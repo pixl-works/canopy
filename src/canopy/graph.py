@@ -282,17 +282,25 @@ class Graph:
         found = exact or [i for i, s in enumerate(self.symbols) if s.name.lower() == name.lower() and s.kind != "file"]
         if not found or not name:
             return None
-        folder, last = owner.replace(".", "/").lower(), owner.rpartition(".")[2]
+        wanted = [part for part in re.split(r"[./:]+", owner) if part]
 
-        def near(i: int) -> bool:
-            path = self.files[self.symbols[i].file].path.lower()
-            return folder in path or last.lower() in path or any(self.symbols[o].name == last for o in self.around(i))
+        def fit(i: int) -> int:
+            """How well a thing belongs to the owner somebody named. Every part has to be there, as a whole word."""
+            file = self.files[self.symbols[i].file].path.lower()
+            around = {self.symbols[o].name for o in self.around(i) if self.symbols[o].kind != "file"}
+            small = {name.lower() for name in around}
+            stem = set(file.rpartition("/")[2].split("."))
+            places = small | stem | set(file.split("/")) | {self.bundles[self.repo(i)].repo.lower()}
+            if not all(part.lower() in places for part in wanted):
+                return 0
+            last = wanted[-1]
+            return 4 if last in around else 3 if last.lower() in small else 2 if last.lower() in stem else 1
 
-        def rank(i: int) -> tuple[bool, bool, bool, int]:
-            return bool(owner) and near(i), not self.is_test(i), self.symbols[i].kind in CODE | TYPES, len(self.users[i])
+        def rank(i: int) -> tuple[int, bool, bool, int]:
+            return fit(i) if wanted else 0, not self.is_test(i), self.symbols[i].kind in CODE | TYPES, len(self.users[i])
 
         best, *others = sorted(found, key=rank, reverse=True)
-        if not owner or near(best):
+        if not wanted or fit(best):
             return Target(text, self.whole(best), [self.symbols[best].file], others)
         if strict:  # nothing of that name belongs to the owner somebody named
             return None
