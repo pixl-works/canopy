@@ -1,6 +1,6 @@
 # Canopy design
 
-Version 0.1.0 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The README covers how to use it.
+Version 0.2.0 runs on one person's machine. This page says what is built, why it is built this way, and what comes next. The README covers how to use it.
 
 ## What it is
 A free, self-hosted map of code across many repos, with three jobs of equal weight:
@@ -65,15 +65,26 @@ CodeGraph (MIT) does the parsing, with telemetry off. Its index is an internal f
 - The Angular and the Java app above meet at 25 routes, all certain. The Java side declares its routes only in an OpenAPI file.
 - Every change to the code installs the finished package on Linux, Windows and macOS and reads a repo with it.
 
+## Agents
+`canopy mcp` puts three reading tools on top of the same answers. What we learned by measuring real agent runs:
+
+- **Small answers.** An agent pays for everything it received again on every later turn. So it gets places and line ranges, never whole functions.
+- **Proof in the answer.** A bare list makes an agent search again to be sure. The calling line and a text search beyond the map stop that. Both are read live from the folder and not stored.
+- **Never hide a miss.** When the map has a gap, the answer says so and names what the text search found. A probable link is called probable.
+- **Agents ask in their own words.** Their real questions are now test cases.
+- **It only advises.** When the map is older than the files it lists, the answer says which ones.
+
+The numbers are in the README, with the cases where it does not help.
+
 ## Not proven
+- That whole tasks get cheaper for agents. Only finding code was measured, with one agent and one model.
 - That the verdicts predict real conflicts. They show links.
 - That reach says how bad a mistake is.
 - Reading private repos from Bitbucket Data Center or through a company proxy.
 - How complete Scala is. Its functions and links are read, its routes are not.
 
 ## Next
-1. **Agents.** An MCP server on top of the same answers, for planners, builders and reviewers. Canopy only advises: when it is down or out of date, the agent is told and carries on.
-2. **A shared server.** Login through any standard identity provider, roles per project, a container image that runs as a random user, and `canopy push` from CI for networks where the server cannot reach the repos. Nobody else should use a server before login exists.
-3. **Pull requests from the host.** Today open changes are unmerged branches. Reading real pull requests adds title, author and state. Writing back would be a separate setting with its own token.
-4. **More links.** Message topics, shared database tables, gRPC, and compiler data for TypeScript and Java.
-5. **Free questions.** Any OpenAI-compatible model, off by default, and it may only name things that exist in the map.
+1. **A shared server.** Login through any standard identity provider, roles per project, a container image that runs as a random user, and `canopy push` from CI for networks where the server cannot reach the repos. Nobody else should use a server before login exists.
+2. **Pull requests from the host.** Today open changes are unmerged branches. Reading real pull requests adds title, author and state. Writing back would be a separate setting with its own token.
+3. **More links.** Message topics, shared database tables, gRPC, and compiler data for TypeScript and Java.
+4. **Free questions.** Any OpenAI-compatible model, off by default, and it may only name things that exist in the map.

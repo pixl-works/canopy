@@ -1,0 +1,69 @@
+[
+ {
+  "name": "across-repos",
+  "folder": "~/race/clinic",
+  "ask": "The response of GET /api/owners/{ownerId} in the REST app is going to change. Which component files in the Angular app load their data from it?",
+  "want": [
+   "owner-detail",
+   "owner-edit",
+   "pet-add",
+   "pet-edit",
+   "visit-add",
+   "visit-edit"
+  ]
+ },
+ {
+  "name": "unused-routes",
+  "folder": "~/race/clinic",
+  "ask": "Which endpoints that the REST app really implements does the Angular app never call, not even from a service?",
+  "want": [
+   "/v2/owners",
+   "/v2/pets",
+   "/owners/\\{\\w*\\}/pets/\\{",
+   "POST\\W+(/\\w+)*/visits\\b|/visits\\W+POST|/visits\\W+\\(?POST",
+   "/users"
+  ]
+ },
+ {
+  "name": "direct-callers",
+  "folder": "~/race/kafka",
+  "ask": "Which production code calls ReplicaManager.appendRecords directly? Name file and enclosing method, leave out tests.",
+  "want": [
+   "KafkaApis",
+   "handleWriteTxnMarkers\\w*|maybeSendResponseCallback|WriteTxnMarkers",
+   "handleProduceAppend",
+   "writeTombstonesForExpiredTransactionalIds",
+   "appendTransactionToLog"
+  ]
+ },
+ {
+  "name": "call-chain",
+  "folder": "~/race/kafka",
+  "ask": "How does KafkaApis.handleProduceRequest end up in UnifiedLog.appendAsLeader? List every method on the way, in order, with file and line.",
+  "want": [
+   "handleProduceAppend",
+   "appendRecords\\b",
+   "ReplicaManager\\W+(scala\\W+)?appendRecordsToLeader|appendRecordsToLeader",
+   "appendToLocalLog",
+   "Partition",
+   "appendAsLeader"
+  ]
+ },
+ {
+  "name": "unique-name",
+  "folder": "~/race/django",
+  "ask": "Which places in Django itself (not its tests) call url_has_allowed_host_and_scheme?",
+  "want": [
+   "i18n",
+   "auth/views|contrib/auth"
+  ]
+ },
+ {
+  "name": "plain-text",
+  "folder": "~/race/django",
+  "ask": "Which class produces the message 'This password is too common.'?",
+  "want": [
+   "CommonPasswordValidator"
+  ]
+ }
+]

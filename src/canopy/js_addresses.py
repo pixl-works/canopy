@@ -99,6 +99,8 @@ class Addresses:
         return out if known else ""
 
     def _piece(self, code: str, at: int, deep: int) -> str | None:
+        if code[:1] == "(" and _end(code, 1, "") == len(code) - 1:  # `get((this.url + '/' + id))`
+            return self.read(code[1:-1], at, deep + 1) or None if deep <= 3 else None
         fallback = _FALLBACK.search(code)  # `import.meta.env.API ?? '/api'`
         code = fallback[1] if fallback else code
         if len(code) > 1 and code[0] in "'\"" and code[-1] == code[0]:

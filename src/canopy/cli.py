@@ -195,6 +195,14 @@ def changes(project: ProjectOption = "", as_json: JsonOption = False) -> None:
 
 
 @app.command()
+def mcp(project: ProjectOption = "") -> None:
+    """Answer coding agents over MCP. The agent starts this itself, see the README."""
+    from canopy import agents  # noqa: PLC0415 - the library is only needed here and slow to load
+
+    agents.create(_canopy(), project).run("stdio")
+
+
+@app.command()
 def doctor() -> None:
     """Check that everything Canopy needs is on this machine."""
     folder, good = home(), True

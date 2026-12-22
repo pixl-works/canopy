@@ -62,7 +62,7 @@ ANGULAR = """
 export class OwnerService {
   entityUrl = environment.REST_API_URL + 'owners';
   all() { return this.http.get<Owner[]>(this.entityUrl).pipe(take(1)); }
-  one(id: number) { return this.http.get<Owner>(this.entityUrl + '/' + id); }
+  one(id: number) { return this.http.get<Owner>((this.entityUrl + '/' + id)); }
   pets(id: number) {
     const petsUrl = environment.REST_API_URL + `owners/${id}/pets`;
     return this.http.post<Pet>(petsUrl, {});

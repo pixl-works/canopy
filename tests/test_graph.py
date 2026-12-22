@@ -43,6 +43,40 @@ def test_routes_without_a_caller(graph: Graph) -> None:
     assert [row["label"] for row in ask.answer(graph, "Which routes does nobody call?")["rows"]] == ["GET /health"]
 
 
+def test_questions_the_way_agents_ask_them(graph: Graph) -> None:
+    """Taken from real runs. Each of these once got an answer about something else."""
+    for question in (
+        "call chain from Profile to load_user",
+        "Trace the path between Profile and load_user, with file and line",
+        "How does Profile eventually end up in load_user?",
+        "Profile -> load_user",
+    ):
+        assert names(ask.answer(graph, question)) == ["get_user", "useUser", "Profile"], question
+    for question in (
+        "Which REST endpoints are never called by the web app?",
+        "routes without any callers",
+        "is there an uncalled endpoint",
+    ):
+        assert ask.answer(graph, question)["title"].startswith("1 route nothing"), question
+    assert "useUser" in names(ask.answer(graph, "Which files call load_user, directly or through a service?"))
+
+
+def test_a_lost_end_is_named(graph: Graph) -> None:
+    found = ask.answer(graph, "call chain from Profile to flux_capacitor")
+    assert (found["kind"], found["title"]) == ("none", "I could not find flux_capacitor in the map")
+
+
+def test_an_ordinary_word_in_a_long_sentence_is_not_a_function() -> None:
+    files = [File("a.py", "python", False)]
+    symbols = [Symbol("worker", 0, 1, 9, "function"), Symbol("finish_lease", 0, 10, 19, "function")]
+    graph = Graph([Bundle("one", "", "", "", "", files=files, symbols=symbols)])
+    found = ask.answer(graph, "Which code does a worker call when the lease is complete?")
+    assert found["kind"] == "list"
+    assert "finish_lease" in [row["label"] for row in found["rows"]]
+    assert ask.answer(graph, "who calls worker?")["label"] == "worker"
+    assert ask.answer(graph, "who calls `worker` when some lease is complete?")["label"] == "worker"
+
+
 def test_strange_questions_do_not_crash(graph: Graph) -> None:
     for question in (
         "",

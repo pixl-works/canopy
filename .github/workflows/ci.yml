@@ -65,6 +65,7 @@ jobs:
         run: |
           canopy add .
           canopy ask "what breaks if I change resolve?"
+          bash scripts/ask_mcp.sh
       - name: Open the page
         run: |
           canopy serve --no-open &

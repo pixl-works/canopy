@@ -1,0 +1,51 @@
+[
+ {
+  "name": "new-argument",
+  "folder": "~/race/django",
+  "ask": "We add a required argument to validate_password. Which places in Django itself, not its tests, call it?",
+  "want": [
+   "forms\\.py",
+   "createsuperuser",
+   "changepassword"
+  ]
+ },
+ {
+  "name": "count-to-sql",
+  "folder": "~/race/django",
+  "ask": "What happens between QuerySet.count and SQLCompiler.execute_sql? List the methods on the way in order, with file and line.",
+  "want": [
+   "get_count",
+   "get_aggregation",
+   "execute_sql"
+  ]
+ },
+ {
+  "name": "field-to-web",
+  "folder": "~/race/clinic",
+  "ask": "PUT /api/vets/{vetId} of the REST app will need one more field. Which files of the Angular app send it or have to be checked?",
+  "want": [
+   "vet\\.service",
+   "vet-edit"
+  ]
+ },
+ {
+  "name": "two-callers",
+  "folder": "~/race/kafka",
+  "ask": "Which methods in Kafka's production code call RemoteLogManager.stopPartitions?",
+  "want": [
+   "ConfigHandler|maybeUpdateRemoteLogComponents",
+   "ReplicaManager"
+  ]
+ },
+ {
+  "name": "one-file",
+  "folder": "~/race/kafka",
+  "ask": "Which methods call Partition.maybeIncrementLeaderHW?",
+  "want": [
+   "makeLeader",
+   "updateFollowerFetchState",
+   "appendRecordsToLeader",
+   "handleAlterPartitionUpdate"
+  ]
+ }
+]

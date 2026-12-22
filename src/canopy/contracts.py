@@ -64,9 +64,9 @@ def line_of(text: str, at: int) -> int:
 
 _TEXT = r"[`'\"]((?:\$\{[^}]*\}|https?://)?/?[^`'\"\n]*)[`'\"]"
 _JS_SERVER = re.compile(rf"\b(app|server|fastify|router|\w*Router)\.(get|post|put|patch|delete)\(\s*{_TEXT}\s*,")
-_JS_VERB = re.compile(rf"\b([\w$]+(?:\(\))?)\s*\.\s*({_VERB}|get|post|put|patch|delete)\s*(?:<[^;(]*?>)?\(\s*(?=[`'\"\w$])")
+_JS_VERB = re.compile(rf"\b([\w$]+(?:\(\))?)\s*\.\s*({_VERB}|get|post|put|patch|delete)\s*(?:<[^;(]*?>)?\(\s*(?=[`'\"\w$(])")
 _JS_PLAIN = re.compile(
-    r"\b((?:\w*(?:[Ff]etch|[Rr]equest|[Aa]pi|[Hh]ttp|axios)\w*|get|post|put|patch|del)(?:Json|JSON)?)\s*(?:<[^;(]*?>)?\(\s*(?=[`'\"\w$])"
+    r"\b((?:\w*(?:[Ff]etch|[Rr]equest|[Aa]pi|[Hh]ttp|axios)\w*|get|post|put|patch|del)(?:Json|JSON)?)\s*(?:<[^;(]*?>)?\(\s*(?=[`'\"\w$(])"
 )
 _NEST_CLASS = re.compile(r"@Controller\(\s*(?:[`'\"]([^`'\"]*)[`'\"])?")
 _NEST_VERB = re.compile(

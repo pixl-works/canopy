@@ -15,7 +15,7 @@ Everything runs locally. There is no account, no database and no model, and noth
 You need git, [uv](https://docs.astral.sh/uv/) (or pipx) and Node.js 22 or newer. Node.js is only used once, to fetch the code parser (about 300 MB).
 
 ```sh
-uv tool install ./canopy_codegraph-0.1.0-py3-none-any.whl
+uv tool install ./canopy_codegraph-0.2.0-py3-none-any.whl
 canopy doctor                  # checks the machine and fetches the parser
 canopy add ~/code/shop-api ~/code/shop-web
 canopy serve                   # opens http://localhost:7117
@@ -40,7 +40,44 @@ canopy parallel "login=src/login.py" "profile=ProfilePage" "export=GET /api/expo
 canopy changes
 ```
 
-Add `--json` to any of them for scripts and coding agents.
+Add `--json` to any of them for scripts.
+
+## Use it from a coding agent
+
+`canopy mcp` answers agents over [MCP](https://modelcontextprotocol.io). The agent starts it by itself; the page does not have to run. Read your repos with `canopy add` first, from the folders the agent works in.
+
+```sh
+claude mcp add canopy -- canopy mcp      # Claude Code
+codex mcp add canopy -- canopy mcp       # Codex
+```
+
+For VS Code with Copilot, put this in `.vscode/mcp.json`:
+
+```json
+{"servers": {"canopy": {"command": "canopy", "args": ["mcp"]}}}
+```
+
+There are three tools, and all of them only read: `ask`, `parallel` and `changes`. An answer lists files, line ranges and the calling lines, usually in less than 2,000 characters. It also says what a text search finds beyond the map, and which files were edited since the map was read. Run `canopy read` after larger changes.
+
+Canopy itself sends nothing anywhere. But an agent passes what it reads to its model, and that now includes these answers: names, paths and single lines of code.
+
+### Does it save tokens?
+
+Often, not always. We gave Claude Code the same 14 questions with and without Canopy, five times each (140 runs, Claude Sonnet 5.5, December 2026). Both sides kept their normal search tools, and the right answers were written down beforehand without Canopy. Sums of the medians:
+
+| Questions | Tokens | Cost | Time | Tool calls |
+|---|---|---|---|---|
+| 9 used while building this | −22% | −29% | −21% | −29% |
+| 5 fresh ones, never tried before | −11% | −14% | +1% | −14% |
+| All 14 | −19% | −24% | −15% | −25% |
+
+- It helps most with callers of a common name and with questions across repos: up to 64% fewer tokens.
+- It does not help when one text search is enough, such as a unique name or a message. There it costs about 4% more, because the agent carries the tool descriptions.
+- One fresh question took 40% more tokens, because the map had missed a call and the answer hid it. That is fixed since; the table shows the runs from before the fix.
+- Both sides were right almost every time (255 of 255 expected facts with Canopy, 252 without), so this is about effort and not about better answers.
+- These are questions about finding code. Whether whole tasks get cheaper has not been measured.
+
+Three of the questions were about private repos and are not published. `bench/agent_race.py` repeats the test with your own repos and questions. It costs real money, about 5 cents per run here.
 
 ## What it reads
 
