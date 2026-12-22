@@ -138,7 +138,7 @@ def javascript(
             if not _looks_like_path(path):
                 continue
             after = m.end() + len(code)
-            method = m[2].upper() if m.re is _JS_VERB else _js_method(m[1], text[after : after + 240])
+            method = m[2].upper() if m.re is _JS_VERB else _js_method(m[1], js_addresses.others(text, after))
             if method == "GET" and m.re not in (_JS_VERB, _JS_PLAIN):
                 method = own[m[1]] or method
             called.append(Called(method, clean(path), file, line_of(text, m.start())))
@@ -153,8 +153,7 @@ def _js_method(name: str, rest: str) -> str:
     second = re.match(rf"\s*,\s*[`'\"]({_VERB})[`'\"]", rest)  # a wrapper like `api(path, 'POST', body)`
     if second:
         return second[1].upper()
-    ending = re.search(r"\n\s*\}?\s*\)|\)\s*;", rest)
-    option = re.search(rf"\bmethod\s*:\s*[`'\"]({_VERB})", rest[: ending.end() if ending else None], re.I)
+    option = re.search(rf"\bmethod\s*:\s*[`'\"]({_VERB})", rest, re.I)
     return option[1].upper() if option else "GET"
 
 

@@ -114,6 +114,20 @@ const d = () => api(unknown(p), 'DELETE')
     }
 
 
+def test_a_helper_uses_the_address_it_is_given() -> None:
+    text = """
+const ORDERS = '/api/orders'
+function listPath(base: string, shop: string, limit: number): string {
+  return `${base}?shop=${encodeURIComponent(shop)}&limit=${limit}`
+}
+const onePath = (base: string, id: string): string => `${base}/${encodeURIComponent(id)}`
+const a = () => fetch(listPath(ORDERS, shop, 20))
+const b = () => fetch(`${onePath(ORDERS, id)}/items`, { method: 'POST' })
+const c = () => fetch(listPath(props.base, shop, 20))
+"""
+    assert sorted(calls(text)) == [("GET", "/api/orders"), ("POST", "/api/orders/{}/items")]
+
+
 def test_calls_through_the_helpers_of_a_repo() -> None:
     client = """
 const WRITE_METHOD = 'POST'
@@ -159,7 +173,7 @@ def test_a_helper_knows_its_own_names_only() -> None:
     def paths(text: str) -> list[str]:
         return [c.path for c in sorted(contracts.javascript(text, "a.ts")[1], key=lambda c: (c.line, c.path))]
 
-    assert paths("const id = 'admin'\nconst at = id => `/users/${id}` // prefix\nfetch(at('guest'))") == ["/users/{}"]
+    assert paths("const id = 'admin'\nconst at = id => `/users/${id}` // prefix\nfetch(at('guest'))") == ["/users/guest"]
     two = "function a() {\n  const at = id => `/users/${id}`\n  fetch(at(1))\n}\n"
     assert paths(two + two.replace("a()", "b()").replace("users", "teams")) == ["/users/{}", "/teams/{}"]
     assert paths("fetch(a ? b ? '/one' : '/two' : '/three')") == ["/one", "/three", "/two"]
