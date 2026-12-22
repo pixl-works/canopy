@@ -57,6 +57,11 @@ def argument(text: str, at: int) -> str:
     return text[at : _end(text, at, ",")].strip()
 
 
+def others(text: str, at: int) -> str:
+    """The rest of a call after its first argument, up to the bracket that closes it. The next call is not part of it."""
+    return text[at : _end(text, at, "")]
+
+
 def choices(code: str) -> list[str]:
     """All that `one ? 'a' : 'b'` can turn into, or just the code itself."""
     code = code.strip()
@@ -85,11 +90,11 @@ def _statement(text: str, at: int) -> str:
     return _NOTE.sub("", text[at:end]).strip()
 
 
-def _pieces(code: str) -> list[str]:
-    """Split at every plus that is not inside a string or a bracket."""
+def _pieces(code: str, sign: str = "+") -> list[str]:
+    """Split at every plus (or comma) that is not inside a string or a bracket."""
     out, at = list[str](), 0
     while at < len(code):
-        end = _end(code, at, "+")
+        end = _end(code, at, sign)
         out.append(code[at:end].strip())
         at = end + 1
     return out
@@ -111,11 +116,11 @@ class Addresses:
         self.text = text
         self.settings = settings
         self.kept: dict[str, list[_Kept]] = defaultdict(list)
-        self.helpers: dict[str, list[tuple[_Kept, set[str]]]] = defaultdict(list)
-        self._open: set[str] = set()  # parameters of the helper being read, which can be anything
+        self.helpers: dict[str, list[tuple[_Kept, str]]] = defaultdict(list)
+        self._given: dict[str, str | None] = {}  # parameters of the helper being read; None can be anything
         for m in _HELPER.finditer(text):
             kept = _Kept(m.start(), len(m[1]), _statement(text, m.end()))
-            self.helpers[m[2] or m[4]].append((kept, set(re.findall(r"[\w$]+", m[3] or m[5]))))
+            self.helpers[m[2] or m[4]].append((kept, m[3] or m[5]))
         for m in _WHERE.finditer(text):
             code = _statement(text, m.end())
             if "'" in code or '"' in code or "`" in code or _NAME.match(code):
@@ -146,8 +151,10 @@ class Addresses:
     def _name(self, code: str, at: int, deep: int) -> str | None:
         call = _CALL.match(code)
         if call and call[1] in self.helpers and deep <= 3 and _end(code, call.end(), "") == len(code) - 1:
-            return self._help(call[1], at, deep)
-        if deep > 3 or not _NAME.match(code) or re.split(r"\W", code)[0] in self._open:
+            return self._help(call[1], code[call.end() : -1], at, deep)
+        if code in self._given:
+            return self._given[code]
+        if deep > 3 or not _NAME.match(code) or re.split(r"\W", code)[0] in self._given:
             return None
         owner, _, name = code.replace("?", "").rpartition(".")
         if owner in ("", "this"):
@@ -158,16 +165,20 @@ class Addresses:
                 return self.read(best.value, best.at, deep + 1) or None
         return self.settings.get(name) if owner != "this" else None
 
-    def _help(self, name: str, at: int, deep: int) -> str | None:
+    def _help(self, name: str, arguments: str, at: int, deep: int) -> str | None:
+        """What a helper returns for these arguments: `listPath(ORDERS, 20)` starts with whatever ORDERS stands for."""
         near = [found for found in self.helpers[name] if self._reaches(found[0], at)]
         if not near:
             return None
-        helper, own = next((found for found in reversed(near) if found[0].at < at), near[0])
-        before, self._open = self._open, own
+        helper, takes = next((found for found in reversed(near) if found[0].at < at), near[0])
+        given: dict[str, str | None] = dict.fromkeys(re.findall(r"[\w$]+", takes))
+        for wanted, code in zip(_pieces(takes.removeprefix("(").removesuffix(")"), ","), _pieces(arguments, ","), strict=False):
+            given[re.split(r"[^\w$]", wanted)[0]] = self.read(code, at, deep + 1) or None
+        before, self._given = self._given, given
         try:
             return self.read(helper.value, helper.at, deep + 1) or None
         finally:
-            self._open = before
+            self._given = before
 
     def _reaches(self, kept: _Kept, at: int) -> bool:
         """A name inside a function is unknown after the bracket that closes it."""
