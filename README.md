@@ -58,22 +58,20 @@ Canopy answers from your machine, but an agent passes those answers on to its mo
 
 ```mermaid
 flowchart LR
-    A["your repos"] --> B["CodeGraph parses,<br/>Canopy finds routes<br/>and packages"]
-    B --> C[("one file<br/>per repo,<br/>no code in it")]
-    C --> D["join repos<br/>where a call<br/>lands"]
-    D --> E["page"]
-    D --> F["terminal"]
-    D --> G["agents (MCP)"]
+    A["your repos"] --> B[("one file per repo:<br/>names and links,<br/>no code")]
+    B --> C["join repos<br/>where a call<br/>lands"]
+    C --> D["ask on the page,<br/>in the terminal<br/>or as an agent"]
 
     classDef repo fill:#312e81,stroke:#a5b4fc,color:#f5f3ff
     classDef ours fill:#134e4a,stroke:#6fb0a6,color:#f0fdf9
     classDef file fill:#831843,stroke:#f472b6,color:#ffffff
-    class A,E,F,G repo
-    class B,D ours
-    class C file
+    class A,D repo
+    class C ours
+    class B file
     linkStyle default stroke:#a78bfa,stroke-width:2px
 ```
 
+- CodeGraph parses a temporary copy of each repo. Canopy adds the routes it serves and calls, its packages and its open branches.
 - Repos are joined only through something they declare. Two functions with the same name are never enough.
 - There is no account, no database and no model, and Canopy sends your code nowhere. It never runs code from your repos.
 - It shows links and leaves the verdict to you. A missing link does not mean a change is safe, and a route that
