@@ -57,21 +57,20 @@ Canopy answers from your machine, but an agent passes those answers on to its mo
 ## How it works
 
 ```mermaid
-flowchart TD
-    A["your repos<br/>folders or git addresses"] --> B["read a temporary copy<br/>CodeGraph parses it"]
-    B --> C["find routes served, routes called,<br/>packages, open branches"]
-    C --> D[("one small file per repo<br/>names, paths and links, no code")]
-    D --> E["join repos where a call<br/>lands on a route or package"]
-    E --> F["page"]
-    E --> G["command line"]
-    E --> H["coding agents (MCP)"]
+flowchart LR
+    A["your repos"] --> B["CodeGraph parses,<br/>Canopy finds routes<br/>and packages"]
+    B --> C[("one file<br/>per repo,<br/>no code in it")]
+    C --> D["join repos<br/>where a call<br/>lands"]
+    D --> E["page"]
+    D --> F["terminal"]
+    D --> G["agents (MCP)"]
 
     classDef repo fill:#312e81,stroke:#a5b4fc,color:#f5f3ff
     classDef ours fill:#134e4a,stroke:#6fb0a6,color:#f0fdf9
     classDef file fill:#831843,stroke:#f472b6,color:#ffffff
-    class A,F,G,H repo
-    class B,C,E ours
-    class D file
+    class A,E,F,G repo
+    class B,D ours
+    class C file
     linkStyle default stroke:#a78bfa,stroke-width:2px
 ```
 
